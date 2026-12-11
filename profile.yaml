@@ -1,0 +1,324 @@
+# Candidate profile. Drives the hard filters now and the LLM judge later.
+# All term lists are matched case-insensitively on word boundaries.
+
+name: Majekodunmi Immanuel
+based_in: Lagos, Nigeria
+years_experience: 3.5          # Frontend Engineer since Jan 2023
+education: BSc Computer Engineering, University of Lagos (expected 2027)
+
+summary: >
+  Frontend/product engineer, Next.js + TypeScript, who has owned marketplace,
+  admin-dashboard, payments (Paystack) and Supabase work end to end. Limited
+  backend depth beyond API routes and Supabase; no distributed-systems or
+  competitive-programming background on the CV. Targets frontend, full-stack and
+  product-engineering roles on a JS/TS stack, plus internships and graduate
+  programmes. Not targeting backend-only or other-language generalist roles
+  (Java/Python/Go/etc.). Must be hireable from Nigeria: remote
+  that includes Nigeria/Africa/worldwide, or relocation with visa sponsorship
+  to the UK, Canada, Singapore, Germany or the Netherlands. US onsite is out.
+
+# Roles we want: a title must contain one of these...
+title_include:
+  - software engineer
+  - software engineering
+  - software developer
+  - software development
+  - swe
+  - sde
+  - frontend
+  - front-end
+  - front end
+  - full stack
+  - full-stack
+  - fullstack
+  - web developer
+  - web engineer
+  - ui engineer
+  - ui developer
+  - product engineer
+  - application developer
+  - graduate engineer
+  - associate engineer
+  # JS/TS-stack titles that omit the words "software engineer" ("React Developer", "TypeScript Engineer")
+  - react
+  - javascript
+  - typescript
+  - next.js
+  - nextjs
+  # banks title their software graduate/intern programmes "Technology Analyst/Developer ..."
+  - technology analyst
+  - technology developer
+  - technology graduate
+  - technology intern
+  - technology internship
+  - engineering analyst
+  - applied ai engineer
+  - ai engineer
+
+# ...and none of these.
+title_exclude:
+  - sales
+  - solutions
+  - support
+  - customer
+  - recruiter
+  - recruiting
+  - marketing
+  - designer
+  - data scientist
+  - data engineer
+  - data analyst
+  - research scientist
+  - researcher
+  - site reliability
+  - sre
+  - devops
+  - network
+  - hardware
+  - mechanical
+  - electrical
+  - embedded
+  - firmware
+  - qa
+  - test engineer
+  - developer advocate
+  - developer relations
+  - devrel
+  - business development
+  - technical writer
+  - account
+  - consultant
+  - accountant
+  - legal
+
+# A title naming one of these languages is off-stack and rejected...
+off_stack_terms:
+  - python
+  - golang
+  - java
+  - c++
+  - c#
+  - rust
+  - scala
+  - kotlin
+  - ruby
+  - php
+  - erlang
+  - elixir
+# ...unless it also names our stack ("Full Stack Software Engineer II - Java, React" stays).
+on_stack_terms:
+  - react
+  - javascript
+  - typescript
+  - next.js
+  - nextjs
+  - node.js
+  - frontend
+  - front-end
+  - front end
+  - full stack
+  - full-stack
+  - fullstack
+
+# Seniority we are NOT targeting (we want intern / graduate / junior / mid).
+seniority_exclude:
+  - senior
+  - sr
+  - staff
+  - principal
+  - lead
+  - manager
+  - director
+  - head of
+  - vp
+  - vice president
+  - distinguished
+  - architect
+  - iii
+  - iv
+  # Numbered levels ("Software Engineer 3"; 1-2 are fine). The digit only counts right after the role noun: a bare
+  # "3" also matched "Web 3", "3 month placement" and "Platform 3.0". Company-specific grades like "L3" are left
+  # to the judge (at Google L3 is entry level).
+  - engineer 3
+  - engineer 4
+  - engineer 5
+  - developer 3
+  - developer 4
+  - developer 5
+
+early_career_terms:
+  - intern
+  - internship
+  - graduate
+  - grad
+  - new grad
+  - early career
+  - early careers
+  - apprentice
+  - apprenticeship
+  - junior
+  - entry level
+  - entry-level
+  - analyst            # bank entry-level grade ("Technology Analyst"); non-SWE analysts fail the title gate anyway
+  # NOT "associate": at banks that is a mid-level grade (~3-6 yrs), not an early-career programme
+
+# Used for the preliminary score (distinct hits in title + description).
+stack_terms:
+  - react
+  - next.js
+  - nextjs
+  - typescript
+  - javascript
+  - node.js
+  - nodejs
+  - tailwind
+  - graphql
+  - rest
+  - supabase
+  - postgres
+  - postgresql
+  - aws
+  - frontend
+  - front-end
+  - full stack
+  - full-stack
+
+# Where we can realistically work.
+target_locations:        # relocation / onsite destinations that accept Nigerian hires
+  - united kingdom
+  - uk
+  - england
+  - scotland
+  - london
+  - manchester
+  - edinburgh
+  - bristol
+  - cambridge
+  - canada
+  - toronto
+  - vancouver
+  - montreal
+  - ottawa
+  - waterloo
+  - calgary
+  - singapore
+  - germany
+  - berlin
+  - munich
+  - hamburg
+  - netherlands
+  - amsterdam
+  - rotterdam
+
+africa_terms:            # explicit signal the role is open to us
+  - nigeria
+  - lagos
+  - abuja
+  - africa
+  - west africa
+
+open_remote_terms:       # remote with no country restriction (or one that includes us)
+  - worldwide
+  - global
+  - anywhere
+  - emea
+  - international
+
+us_terms:                # US-only signals
+  - united states
+  - usa
+  - u.s.
+  - u.s.a.
+  - us
+  - new york
+  - nyc
+  - san francisco
+  - seattle
+  - austin
+  - boston
+  - chicago
+  - los angeles
+  - denver
+  - atlanta
+  - washington dc
+  - washington, dc
+  - menlo park
+  - mountain view
+  - palo alto
+  - san jose
+  - san mateo
+  - sunnyvale
+  - redwood city
+  - bellevue
+  - brooklyn
+  - miami
+  - dallas
+  - houston
+  - philadelphia
+  - pittsburgh
+  - portland
+  - salt lake city
+  - raleigh
+  - durham
+  - san diego
+
+blocked_countries:       # "Remote - <country>" with these means residents only
+  - india
+  - france
+  - spain
+  - portugal
+  - italy
+  - poland
+  - romania
+  - ireland
+  - sweden
+  - norway
+  - denmark
+  - finland
+  - switzerland
+  - austria
+  - belgium
+  - czechia
+  - czech republic
+  - israel
+  - australia
+  - new zealand
+  - japan
+  - china
+  - hong kong
+  - south korea
+  - korea
+  - philippines
+  - indonesia
+  - vietnam
+  - thailand
+  - malaysia
+  - brazil
+  - argentina
+  - mexico
+  - colombia
+  - chile
+  - turkey
+  - ukraine
+  - egypt
+  - kenya
+  - south africa
+  - uae
+  - united arab emirates
+  - dubai
+  - saudi arabia
+  - latam
+  - north america
+  - amer
+  - americas
+  - apac
+
+generic_locations:       # too vague to drop on; let the description decide
+  - n/a
+  - not specified
+  - unspecified
+  - multiple locations
+  - various
+  - flexible
+  - hybrid
+  - tbd

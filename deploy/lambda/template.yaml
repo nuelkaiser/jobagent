@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  jobagent: one pipeline cycle every 30 minutes (EventBridge Scheduler -> Lambda), SQLite state in a private S3 object.
+  No VPC on purpose: a VPC-attached Lambda needs a NAT gateway to reach the internet, which costs far more than
+  everything else here combined.
+
+Parameters:
+  ScheduleRate:
+    Type: String
+    Default: rate(30 minutes)
+    Description: How often to run a cycle.
+  SsmPrefix:
+    Type: String
+    Default: /jobagent
+    Description: SSM Parameter Store path holding TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, ANTHROPIC_API_KEY (SecureString).
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: Optional. Receives an email when the function errors (e.g. Telegram unreachable). Confirm the subscription email.
+  JudgeModel:
+    Type: String
+    Default: claude-haiku-5-5
+  DigestMinScore:
+    Type: Number
+    Default: 40
+  AlertMinScore:
+    Type: Number
+    Default: 75
+  DigestHourUtc:
+    Type: Number
+    Default: 7
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  StateBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain          # the database is the only copy of your history: never delete it with the stack
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled               # lets you roll back a bad write; old versions are expired quickly (below)
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-old-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 3
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+
+  Function:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: jobagent.aws_handler.handler
+      Runtime: python3.12             # keep in step with PY_VERSION in build.py
+      Architectures: [arm64]          # keep in step with PLATFORMS in build.py
+      CodeUri: ../../build/lambda/    # produced by: python deploy/lambda/build.py
+      MemorySize: 512
+      Timeout: 900                    # Lambda's maximum. The first (baseline) run is the longest: ~5.5 min measured locally
+                                      # (~2.5 of them judging ~165 jobs), and 512 MB is a fraction of a CPU. Billing is by
+                                      # time used, so a high limit costs nothing; a hard timeout would skip saving state.
+      ReservedConcurrentExecutions: 1 # SQLite-in-S3 is safe only with a single writer: never two cycles at once
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0       # a failed run is retried by the next schedule tick, not by a retry storm
+      Environment:
+        Variables:
+          STATE_BUCKET: !Ref StateBucket
+          STATE_KEY: jobagent.db
+          SSM_PREFIX: !Ref SsmPrefix
+          DB_PATH: /tmp/jobagent.db
+          STORE_REJECTED_DESCRIPTIONS: "false"   # keeps the database copied to/from S3 around 10 MB instead of 60+
+          JUDGE_MODEL: !Ref JudgeModel
+          DIGEST_MIN_SCORE: !Ref DigestMinScore
+          ALERT_MIN_SCORE: !Ref AlertMinScore
+          DIGEST_HOUR_UTC: !Ref DigestHourUtc
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: StateObject
+              Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${StateBucket.Arn}/jobagent.db"
+            - Sid: ListBucketSoMissingObjectIs404NotAccessDenied
+              Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt StateBucket.Arn
+            - Sid: ReadOwnSecrets
+              Effect: Allow
+              Action: [ssm:GetParametersByPath, ssm:GetParameters, ssm:GetParameter]
+              Resource:
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}"
+                - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${SsmPrefix}/*"
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: !Ref ScheduleRate
+            Description: Run one jobagent cycle
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${Function}"
+      RetentionInDays: 14             # logs are billed per GB ingested and stored; two weeks is plenty
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlertEmail
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+
+  ErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasAlertEmail
+    Properties:
+      AlarmDescription: jobagent errored (crash, state conflict, or notifications failing)
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref Function
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  StateBucketName:
+    Value: !Ref StateBucket
+  FunctionName:
+    Value: !Ref Function
+  SecretsPath:
+    Value: !Ref SsmPrefix

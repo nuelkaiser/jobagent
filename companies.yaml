@@ -1,0 +1,87 @@
+# Companies we poll. Each entry was probed against the live ATS API on 2026-11-07;
+# `jobagent check` re-verifies them. Tiers are only used for display/priority:
+#   A = big tech / the names you care most about
+#   B = remote-friendly or international hiring
+#   C = fintech / UK-Canada-Singapore leaning
+companies:
+  # --- Greenhouse ---
+  - {name: GitLab,      ats: greenhouse, slug: gitlab,      tier: B}
+  - {name: Cloudflare,  ats: greenhouse, slug: cloudflare,  tier: A}
+  - {name: Canonical,   ats: greenhouse, slug: canonical,   tier: B}
+  - {name: Elastic,     ats: greenhouse, slug: elastic,     tier: B}
+  - {name: Mozilla,     ats: greenhouse, slug: mozilla,     tier: B}
+  - {name: Remote,      ats: greenhouse, slug: remote,      tier: B, notes: "only ~2 openings at probe time"}
+  - {name: Stripe,      ats: greenhouse, slug: stripe,      tier: A}
+  - {name: Monzo,       ats: greenhouse, slug: monzo,       tier: C}
+  - {name: Wise,        ats: greenhouse, slug: wise,        tier: C}
+  - {name: GoCardless,  ats: greenhouse, slug: gocardless,  tier: C}
+  - {name: Databricks,  ats: greenhouse, slug: databricks,  tier: A}
+  - {name: Datadog,     ats: greenhouse, slug: datadog,     tier: A}
+  - {name: Figma,       ats: greenhouse, slug: figma,       tier: A}
+  - {name: Anthropic,   ats: greenhouse, slug: anthropic,   tier: A}
+  - {name: Vercel,      ats: greenhouse, slug: vercel,      tier: B}
+  - {name: Airbnb,      ats: greenhouse, slug: airbnb,      tier: A}
+  - {name: Coinbase,    ats: greenhouse, slug: coinbase,    tier: A}
+  - {name: Block,       ats: greenhouse, slug: block,       tier: A}
+  - {name: MongoDB,     ats: greenhouse, slug: mongodb,     tier: A}
+  - {name: Twilio,      ats: greenhouse, slug: twilio,      tier: A}
+  - {name: Dropbox,     ats: greenhouse, slug: dropbox,     tier: A}
+
+  # --- Ashby ---
+  - {name: Deel,        ats: ashby, slug: deel,     tier: B, notes: "board exists but had 0 openings at probe time"}
+  - {name: Andela,      ats: ashby, slug: andela,   tier: B}
+  - {name: Cohere,      ats: ashby, slug: cohere,   tier: A, notes: "Toronto-based"}
+  - {name: OpenAI,      ats: ashby, slug: openai,   tier: A}
+  - {name: Notion,      ats: ashby, slug: notion,   tier: A}
+  - {name: Supabase,    ats: ashby, slug: supabase, tier: B}
+
+  # --- Lever ---
+  - {name: Spotify,     ats: lever, slug: spotify,  tier: A}
+  - {name: Palantir,    ats: lever, slug: palantir, tier: A}
+
+  # --- Banks / finance: platform-specific adapters (found by probing each careers site, 2026-11-07) ---
+  - name: Morgan Stanley
+    ats: workday
+    slug: morganstanley
+    tier: A
+    notes: "Workday; paged by country facet (UK/Canada/Singapore/Germany/Netherlands)"
+    params: {host: ms.wd5.myworkdayjobs.com, tenant: ms, site: External,
+             countries: [United Kingdom, Canada, Singapore, Germany, Netherlands],
+             hydrate_concurrency: 1,   # their detail endpoint returned HTTP 429 at 4 parallel requests
+             min_interval_minutes: 115}   # and an anti-bot page on the listing: poll about every 2 hours
+  - name: JPMorgan
+    ats: oracle
+    slug: jpmorgan
+    tier: A
+    notes: "Oracle HCM; location_ids = UK, Singapore, Canada, Germany, Netherlands"
+    params: {host: jpmc.fa.oraclecloud.com, site: CX_1001,
+             location_ids: ["300000000289276", "300000000289639", "300000000289162", "300000000289216", "300000000289543"],
+             min_interval_minutes: 55}   # banks are polled about hourly; "55" so schedule jitter never skips a whole cycle
+  - name: Goldman Sachs
+    ats: goldman
+    slug: goldmansachs
+    tier: A
+    notes: "higher.gs.com GraphQL; whole feed (~700 roles), filtered locally"
+    params: {min_interval_minutes: 55}
+  - name: Barclays
+    ats: barclays
+    slug: barclays
+    tier: A
+    notes: "TalentBrew HTML; whole feed (~640 roles), filtered locally"
+    params: {host: search.jobs.barclays, min_interval_minutes: 55}
+  - name: Bloomberg
+    ats: avature
+    slug: bloomberg
+    tier: A
+    notes: "Avature portal (robots.txt allows /careers); careers.bloomberg.com is bot-walled and not used"
+    params: {host: bloomberg.avature.net, portal: careers, min_interval_minutes: 55}
+
+# Not on any supported platform yet (probed 2026-11-07). Each needs its own adapter.
+pending_custom:
+  - {name: Automattic,    tier: B}
+  - {name: Paystack,      tier: C}
+  - {name: Flutterwave,   tier: C}
+  - {name: Shopify,       tier: B}
+  - {name: Revolut,       tier: C}
+  - {name: Checkout.com,  tier: C}
+  - {name: Grab,          tier: C, notes: "Singapore"}

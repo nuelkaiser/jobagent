@@ -1,0 +1,11 @@
+[Unit]
+Description=Run jobagent every 30 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=30min
+# If the VPS was down, run once on boot rather than skipping.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

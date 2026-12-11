@@ -1,0 +1,13 @@
+[Unit]
+Description=jobagent: one fetch/filter/notify cycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Adjust the user and paths to wherever you cloned the project on the VPS.
+User=jobagent
+WorkingDirectory=/opt/jobagent
+ExecStart=/opt/jobagent/.venv/bin/jobagent run
+# The .env file (Telegram token etc.) is read by the app from WorkingDirectory.
+Nice=10

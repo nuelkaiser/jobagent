@@ -1,0 +1,336 @@
+"""One polling cycle: fetch → filter → store → notify. Designed to be run repeatedly (cron/systemd)."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+import httpx
+
+from .config import Profile, Settings
+from .filters import EARLY_CAREER_ALERT_BUCKETS, evaluate, passes_precheck
+from .judge import Judge, JudgeError, is_fatal_api_error
+from .models import CompanyEntry, Job
+from .notify import Notifier, format_alert, format_digest
+from .sources import FETCHERS, HYDRATORS
+from .store import Store
+
+log = logging.getLogger("jobagent")
+
+FAILURE_ALERT_THRESHOLD = 3  # consecutive failed cycles before we tell you a source is down
+
+
+@dataclass
+class CycleReport:
+    fetched: int = 0
+    new: int = 0
+    new_matched: int = 0
+    closed: int = 0
+    alerts_sent: int = 0
+    digest_sent: int = 0
+    baseline: bool = False
+    judged: int = 0
+    judge_blocked: int = 0
+    judge_failed: int = 0
+    judge_fatal: str = ""
+    failures: list[tuple[str, str]] = field(default_factory=list)
+    notify_errors: list[str] = field(default_factory=list)
+
+
+async def fetch_all(
+    client: httpx.AsyncClient, companies: list[CompanyEntry], concurrency: int
+) -> list[tuple[CompanyEntry, list[Job] | Exception]]:
+    sem = asyncio.Semaphore(concurrency)
+
+    async def one(entry: CompanyEntry) -> tuple[CompanyEntry, list[Job] | Exception]:
+        async with sem:
+            try:
+                return entry, await FETCHERS[entry.ats](client, entry)
+            except Exception as exc:  # noqa: BLE001 - one broken company must not stop the run
+                return entry, exc
+
+    return list(await asyncio.gather(*(one(c) for c in companies)))
+
+
+async def hydrate_new(
+    client: httpx.AsyncClient,
+    entry: CompanyEntry,
+    jobs: list[Job],
+    store: Store,
+    profile: Profile,
+    concurrency: int,
+) -> list[Job]:
+    """Fetch full descriptions, but only for jobs that are new AND pass the free title/location checks.
+
+    Bank career sites list jobs without descriptions and detail pages are heavy (Barclays ~560 KB),
+    so hydrating everything every cycle would be wasteful and rude. A failed hydration keeps the job
+    (judged on title + location alone) rather than losing it.
+    """
+    hydrator = HYDRATORS.get(entry.ats)
+    if not hydrator:
+        return jobs
+    known = store.known_keys([j.key for j in jobs])
+    todo = [j for j in jobs if j.key not in known and passes_precheck(j, profile)]
+    if not todo:
+        return jobs
+    # Be gentle with one employer's servers. A site that rate-limits can lower this in companies.yaml.
+    sem = asyncio.Semaphore(min(concurrency, int(entry.params.get("hydrate_concurrency", 4))))
+
+    async def one(job: Job) -> Job:
+        async with sem:
+            try:
+                return await hydrator(client, entry, job)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("%s: could not load details for %r (%s)", entry.name, job.title[:50], _describe(exc))
+                return job
+
+    hydrated = {j.key: j for j in await asyncio.gather(*(one(j) for j in todo))}
+    log.info("%s: loaded details for %d new candidate(s)", entry.name, len(todo))
+    return [hydrated.get(j.key, j) for j in jobs]
+
+
+def new_http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=30,
+        follow_redirects=True,
+        headers={"User-Agent": "jobagent/0.1 (personal job alerts)"},
+    )
+
+
+def _describe(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return f"{type(exc).__name__}: {exc}"[:200]
+
+
+async def ingest(
+    settings: Settings,
+    profile: Profile,
+    companies: list[CompanyEntry],
+    store: Store,
+    client: httpx.AsyncClient,
+    report: CycleReport,
+) -> None:
+    """Fetch every company that is due, hydrate new candidates, run the rule filters, and store the result.
+
+    A company can set `min_interval_minutes` in companies.yaml: banks do not need polling every 30 minutes, and
+    polling them less is kinder to their servers (one rate-limited us with an anti-bot page). The interval counts
+    from the last ATTEMPT, so a failing source is not retried on every cycle either."""
+    due = [c for c in companies
+           if not (c.params.get("min_interval_minutes") and store.attempted_within(c.key, float(c.params["min_interval_minutes"])))]
+    if len(due) < len(companies):
+        log.info("skipping %d source(s) polled less often than every cycle", len(companies) - len(due))
+    for entry, result in await fetch_all(client, due, settings.fetch_concurrency):
+        if isinstance(result, Exception):
+            n = store.record_failure(entry.key, _describe(result))
+            report.failures.append((entry.name, _describe(result)))
+            log.warning("%s failed (%d in a row): %s", entry.name, n, _describe(result))
+            continue
+        store.record_ok(entry.key)
+        report.fetched += len(result)
+        result = await hydrate_new(client, entry, result, store, profile, settings.fetch_concurrency)
+        decided: dict[str, bool] = {}
+
+        def decide(job: Job, _decided: dict[str, bool] = decided):
+            d = evaluate(job, profile)
+            _decided[job.key] = d.keep
+            return d
+
+        new = store.upsert_jobs(result, decide)
+        report.new += len(new)
+        report.new_matched += sum(decided.values())
+        if result:  # an empty list is more likely an API hiccup than a company closing everything
+            report.closed += store.close_missing(entry.ats, entry.slug, {j.key for j in result})
+        log.info("%s: %d open, %d new", entry.name, len(result), len(new))
+
+
+JUDGE_CONCURRENCY = 4
+
+
+async def judge_pending(
+    settings: Settings, store: Store, judge: Judge, notifier: Notifier, report: CycleReport
+) -> None:
+    """Judge matched jobs the LLM has not seen yet (rule-survivors only, each job exactly once).
+
+    Failure policy: a verdict never drops a job unless the model's BLOCKED claim is backed by a quote that
+    really occurs in the posting. Transient errors leave the job unjudged (retried next cycle). A refusal or
+    unusable output is recorded so we do not retry it forever. Billing/auth errors are fatal for the whole
+    cycle: stop calling, tell the user once, and fall back to rule scores.
+    """
+    rows = store.unjudged(settings.judge_max_per_cycle)
+    if not rows:
+        return
+    sem = asyncio.Semaphore(JUDGE_CONCURRENCY)
+    fatal: list[str] = []
+
+    async def one(row) -> None:
+        async with sem:
+            if fatal:
+                return
+            try:
+                out = await judge.judge(
+                    title=row["title"], company=row["company"],
+                    location=row["location_raw"], description=row["description"],
+                )
+            except JudgeError as exc:
+                store.apply_judgement(row["key"], judge_json=json.dumps({"error": str(exc)}), model=judge.model)
+                report.judge_failed += 1
+                return
+            except Exception as exc:  # noqa: BLE001
+                if is_fatal_api_error(exc):
+                    fatal.append(_describe(exc))
+                else:
+                    report.judge_failed += 1
+                    log.warning("judge skipped %r (will retry): %s", row["title"][:50], _describe(exc))
+                return
+            reason = None
+            if out.eligibility == "BLOCKED":  # effective: only set when the quoted evidence was verified
+                reason = f"judge: blocked - {out.result.eligibility_evidence[:160]}"
+                report.judge_blocked += 1
+            store.apply_judgement(
+                row["key"], judge_json=out.to_json(), model=out.model, score=out.score, reject_reason=reason
+            )
+            report.judged += 1
+
+    await asyncio.gather(*(one(r) for r in rows))
+    if fatal:
+        report.judge_fatal = fatal[0]
+        log.error("judge disabled for this cycle: %s", fatal[0])
+        if not store.get_meta("judge_alerted"):
+            try:
+                await notifier.send_text(
+                    f"<b>Judge paused</b>\n{fatal[0][:300]}\nFalling back to rule-based scores until this is fixed."
+                )
+                store.set_meta("judge_alerted", "1")
+            except Exception as exc:  # noqa: BLE001
+                report.notify_errors.append(str(exc))
+    elif report.judged:
+        store.set_meta("judge_alerted", "")   # healthy again: re-arm the one-time alert
+    log.info("judge: %d judged, %d blocked, %d failed", report.judged, report.judge_blocked, report.judge_failed)
+
+
+async def run_cycle(
+    settings: Settings,
+    profile: Profile,
+    companies: list[CompanyEntry],
+    store: Store,
+    notifier: Notifier,
+    client: httpx.AsyncClient,
+    *,
+    judge: Judge | None = None,
+    now: datetime | None = None,
+) -> CycleReport:
+    now = now or datetime.now(timezone.utc)
+    report = CycleReport()
+    baseline = store.get_meta("baseline_done") is None
+    report.baseline = baseline
+
+    # 1) fetch + ingest, 2) judge what the rules let through, 3) notify
+    await ingest(settings, profile, companies, store, client, report)
+    if judge is not None:
+        await judge_pending(settings, store, judge, notifier, report)
+    if baseline:
+        await _send_baseline(settings, store, notifier, report)
+    else:
+        await _send_alerts_and_digest(settings, store, notifier, report, now)
+    await _send_health_alerts(store, notifier, report)
+    return report
+
+
+async def _send_baseline(settings: Settings, store: Store, notifier: Notifier, report: CycleReport) -> None:
+    """First run: one digest of the best current matches; everything else is silently recorded."""
+    pending = store.pending(0)
+    dedup, dupes = _dedupe(store, pending)
+    top = [r for r in dedup if r["score"] >= settings.digest_min_score][: settings.baseline_digest_size]
+    try:
+        if top:
+            for chunk in format_digest(top, "Open roles right now (initial scan)"):
+                await notifier.send_text(chunk)
+            report.digest_sent += 1
+        else:
+            await notifier.send_text("Initial scan finished: no open roles match yet. I'll alert you on new ones.")
+    except Exception as exc:  # noqa: BLE001
+        report.notify_errors.append(str(exc))
+        log.error("baseline notification failed, will retry next cycle: %s", exc)
+        return
+    store.mark_notified([r["key"] for r in pending], "baseline")
+    store.set_meta("baseline_done", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+
+
+def is_alert(row, alert_min_score: int) -> bool:
+    """Instant-ping rule: a high score, or any early-career role (internship / graduate / junior)
+    in a place we can actually work from. Those are the most reachable roles, and they go fast."""
+    if row["score"] >= alert_min_score:
+        return True
+    early = json.loads(row["signals_json"]).get("early_career", False)
+    return bool(early and row["bucket"] in EARLY_CAREER_ALERT_BUCKETS)
+
+
+def _dedupe(store: Store, rows: list) -> tuple[list, list]:
+    """Drop rows whose fingerprint was already notified, or appears earlier in this batch."""
+    seen: set[str] = set()
+    keep, dupes = [], []
+    for r in rows:
+        fp = r["fingerprint"]
+        if fp in seen or store.fingerprint_notified(fp):
+            dupes.append(r)
+        else:
+            seen.add(fp)
+            keep.append(r)
+    return keep, dupes
+
+
+async def _send_alerts_and_digest(
+    settings: Settings, store: Store, notifier: Notifier, report: CycleReport, now: datetime
+) -> None:
+    # Early-career roles in a place we can work from bypass the digest cutoff (see is_alert).
+    eligible = [
+        r for r in store.pending(0)
+        if r["score"] >= settings.digest_min_score or is_alert(r, settings.alert_min_score)
+    ]
+    keep, dupes = _dedupe(store, eligible)
+    if dupes:
+        store.mark_notified([r["key"] for r in dupes], "duplicate")
+
+    alerts = [r for r in keep if is_alert(r, settings.alert_min_score)]
+    alert_keys = {r["key"] for r in alerts}
+    for row in alerts:
+        try:
+            await notifier.send_text(format_alert(row), button_url=row["url"])
+        except Exception as exc:  # noqa: BLE001
+            report.notify_errors.append(str(exc))
+            log.error("alert failed for %s: %s", row["key"], exc)
+            continue
+        store.mark_notified([row["key"]], "alert")
+        report.alerts_sent += 1
+
+    today = now.date().isoformat()
+    if now.hour >= settings.digest_hour_utc and store.get_meta("last_digest_date") != today:
+        rest = [r for r in keep if r["key"] not in alert_keys]
+        try:
+            if rest:
+                for chunk in format_digest(rest, "Daily digest"):
+                    await notifier.send_text(chunk)
+                store.mark_notified([r["key"] for r in rest], "digest")
+                report.digest_sent += 1
+            store.set_meta("last_digest_date", today)
+        except Exception as exc:  # noqa: BLE001
+            report.notify_errors.append(str(exc))
+            log.error("digest failed, will retry next cycle: %s", exc)
+
+
+async def _send_health_alerts(store: Store, notifier: Notifier, report: CycleReport) -> None:
+    down = store.failing_unalerted(FAILURE_ALERT_THRESHOLD)
+    if not down:
+        return
+    lines = ["<b>Sources failing</b>"] + [
+        f"{r['key']}: {r['consecutive_failures']} cycles in a row — {r['last_error']}" for r in down
+    ]
+    try:
+        await notifier.send_text("\n".join(lines))
+    except Exception as exc:  # noqa: BLE001
+        report.notify_errors.append(str(exc))
+        return
+    store.mark_alerted([r["key"] for r in down])
