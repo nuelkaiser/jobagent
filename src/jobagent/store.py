@@ -176,9 +176,15 @@ class Store:
         with self.db:
             self.db.execute(f"UPDATE jobs SET {', '.join(sets)} WHERE key = ?", (*args, key))
 
-    def fingerprint_notified(self, fingerprint: str) -> bool:
+    def fingerprint_notified(self, fingerprint: str, since: str) -> bool:
+        """Were you told about this role (same company, title and place) at or after `since` (an ISO UTC time)?
+
+        Older notifications do not count: a bank re-posts a programme every season under a new id with the same
+        title, and that is a new opening. Copies that were silently dropped as duplicates do not count either, so
+        suppressing a copy never extends the window."""
         return self.db.execute(
-            "SELECT 1 FROM jobs WHERE fingerprint = ? AND notified_at IS NOT NULL LIMIT 1", (fingerprint,)
+            "SELECT 1 FROM jobs WHERE fingerprint = ? AND notified_at >= ? AND notify_kind != 'duplicate' LIMIT 1",
+            (fingerprint, since),
         ).fetchone() is not None
 
     def mark_notified(self, keys: list[str], kind: str) -> None:

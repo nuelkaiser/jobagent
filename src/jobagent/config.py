@@ -49,6 +49,7 @@ class Settings:
     judge_max_per_cycle: int = 300
     judge_switch: bool = True   # JUDGE_ENABLED=false turns the judge off even when a key exists
     store_rejected_descriptions: bool = True   # false on Lambda: keeps the S3-synced database small
+    duplicate_window_days: int = 90   # a role you were told about this recently is a duplicate; older = a new opening
 
     @property
     def telegram_configured(self) -> bool:
@@ -83,6 +84,7 @@ def load_settings(env_file: str | Path | None = ".env", environ: Mapping[str, st
         judge_max_per_cycle=int(get("JUDGE_MAX_PER_CYCLE", "300")),
         judge_switch=get("JUDGE_ENABLED", "true").strip().lower() != "false",
         store_rejected_descriptions=get("STORE_REJECTED_DESCRIPTIONS", "true").strip().lower() != "false",
+        duplicate_window_days=int(get("DUPLICATE_WINDOW_DAYS", "90")),
     )
 
 

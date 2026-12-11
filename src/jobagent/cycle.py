@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -232,17 +232,19 @@ async def run_cycle(
     if judge is not None:
         await judge_pending(settings, store, judge, notifier, report)
     if baseline:
-        await _send_baseline(settings, store, notifier, report)
+        await _send_baseline(settings, store, notifier, report, now)
     else:
         await _send_alerts_and_digest(settings, store, notifier, report, now)
     await _send_health_alerts(store, notifier, report)
     return report
 
 
-async def _send_baseline(settings: Settings, store: Store, notifier: Notifier, report: CycleReport) -> None:
+async def _send_baseline(
+    settings: Settings, store: Store, notifier: Notifier, report: CycleReport, now: datetime
+) -> None:
     """First run: one digest of the best current matches; everything else is silently recorded."""
     pending = store.pending(0)
-    dedup, dupes = _dedupe(store, pending)
+    dedup, dupes = _dedupe(store, pending, _duplicate_window_start(settings, now))
     top = [r for r in dedup if r["score"] >= settings.digest_min_score][: settings.baseline_digest_size]
     try:
         if top:
@@ -268,13 +270,19 @@ def is_alert(row, alert_min_score: int) -> bool:
     return bool(early and row["bucket"] in EARLY_CAREER_ALERT_BUCKETS)
 
 
-def _dedupe(store: Store, rows: list) -> tuple[list, list]:
-    """Drop rows whose fingerprint was already notified, or appears earlier in this batch."""
+def _duplicate_window_start(settings: Settings, now: datetime) -> str:
+    """ISO UTC time before which an earlier notification no longer makes a repost a duplicate."""
+    start = now.astimezone(timezone.utc) - timedelta(days=settings.duplicate_window_days)
+    return start.isoformat(timespec="seconds")
+
+
+def _dedupe(store: Store, rows: list, window_start: str) -> tuple[list, list]:
+    """Drop rows whose fingerprint was notified inside the window, or appears earlier in this batch."""
     seen: set[str] = set()
     keep, dupes = [], []
     for r in rows:
         fp = r["fingerprint"]
-        if fp in seen or store.fingerprint_notified(fp):
+        if fp in seen or store.fingerprint_notified(fp, window_start):
             dupes.append(r)
         else:
             seen.add(fp)
@@ -290,7 +298,7 @@ async def _send_alerts_and_digest(
         r for r in store.pending(0)
         if r["score"] >= settings.digest_min_score or is_alert(r, settings.alert_min_score)
     ]
-    keep, dupes = _dedupe(store, eligible)
+    keep, dupes = _dedupe(store, eligible, _duplicate_window_start(settings, now))
     if dupes:
         store.mark_notified([r["key"] for r in dupes], "duplicate")
 

@@ -1,10 +1,11 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from jobagent import cycle
 from jobagent.config import Settings
+from jobagent.filters import evaluate
 from jobagent.models import CompanyEntry
 from jobagent.store import Store
 from conftest import make_job
@@ -103,6 +104,35 @@ def test_duplicate_posting_on_two_boards_alerts_once(settings, profile):
     n.sent.clear()
     r = run(settings, profile, store, n, [a, b], now=EARLY)
     assert r.alerts_sent == 1
+
+
+@pytest.mark.parametrize("days_since_first_alert,alerts", [(18, 0), (310, 1)])
+def test_a_recurring_programme_alerts_again_only_after_the_duplicate_window(settings, profile, days_since_first_alert, alerts):
+    """Banks re-post a programme next season under a new id with the same title and place. Inside the window it is
+    the same role listed twice (silent); long after, it is a new opening you want to hear about."""
+    store, n = Store(":memory:"), FakeNotifier()
+    run(settings, profile, store, n, [], now=EARLY)
+    first = make_job(title="Frontend Engineer", external_id="1", **STRONG)
+    run(settings, profile, store, n, [first], now=EARLY)
+    assert n.sent
+    told = (NOON - timedelta(days=days_since_first_alert)).isoformat(timespec="seconds")
+    store.db.execute("UPDATE jobs SET notified_at = ? WHERE key = ?", (told, first.key))
+    repost = make_job(title="Frontend Engineer", external_id="2", **STRONG)   # same fingerprint, new id
+    n.sent.clear()
+    r = run(settings, profile, store, n, [repost], now=NOON)
+    assert r.alerts_sent == alerts
+
+
+def test_a_suppressed_duplicate_does_not_extend_the_window(settings, profile):
+    """The window counts from the last time you were actually told, not from when a copy was silently dropped."""
+    store = Store(":memory:")
+    store.upsert_jobs([make_job(external_id="1"), make_job(external_id="2")], lambda j: evaluate(j, profile))
+    store.mark_notified(["greenhouse:acme:1"], "alert")
+    store.mark_notified(["greenhouse:acme:2"], "duplicate")
+    fp = make_job(external_id="1").fingerprint
+    store.db.execute("UPDATE jobs SET notified_at = '2026-01-01T00:00:00+00:00' WHERE key = 'greenhouse:acme:1'")
+    window_start = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
+    assert store.fingerprint_notified(fp, since=window_start) is False   # the duplicate was marked just now: ignored
 
 
 def test_daily_digest_once_per_day_after_digest_hour(settings, profile):
