@@ -192,6 +192,30 @@ ways no regex sees, which is why alerts show the quote.
 - **Limits:** ~40 labels is a small, noisy sample (± ~15 points). Labels are one person's judgement, written by the
   person the system serves, which is the right ground truth but not an independent one.
 
+### D22. A duplicate is "told about recently", not "told about ever" (`DUPLICATE_WINDOW_DAYS`, default 90)
+- **Bug found by reading the code against the hiring cycle:** the fingerprint (company + title + place) check had no time limit.
+  Banks re-open the same programme every season under a new id with the same title, so next year's posting would have been
+  silently dropped as a "duplicate" forever. Reproduced by a failing test first (310 days later: no alert).
+- **Rule now:** a role you were notified about inside the window is a duplicate (two boards, a re-listing); older than that
+  it is a new opening. Copies suppressed as duplicates do not extend the window, so only real notifications count.
+- **Why 90:** longer than any re-listing of one live posting, shorter than a season. A guess, tunable by setting; titles that
+  carry the year ("2027 ...") never collided in the first place.
+
+### D23. A hard spend ceiling for the judge: `JUDGE_MAX_PER_DAY` (default 50, about $1/month)
+- **Problem:** the only protection was "stop when Anthropic says the balance is empty" (D16), which tells you after the fact,
+  and `JUDGE_MAX_PER_CYCLE` (300) allows ~14,400 calls a day in the worst case. A site format change letting thousands of
+  postings through the rules would be bounded only by the balance.
+- **Design:** count verdicts stored since 00:00 UTC (`store.judged_since`, so it survives restarts and needs no new table) and
+  judge at most the remainder. Measured cost is ~$0.0006 per job (632k input + 74k output tokens for 164 jobs), so 50/day is
+  about 1,500/month. The cap is a **job count, not dollars**: a price table in the code would go stale.
+- **At the cap:** jobs keep their rule scores and are still announced; the rest are judged the next day. One Telegram notice per
+  UTC day. This is the same fallback as a billing error (D16), reached deliberately.
+- **Order:** jobs you have not been told about are judged first, then by rule score, so the budget is spent where a verdict can
+  still change what you receive. Already-announced jobs are still judged afterwards (the record stays complete, and a transient
+  failure is retried).
+- **Limits:** a first-ever run judges at most 50 of the baseline's ~160 jobs per day. Transient API failures are not counted
+  (they are retried), so a flapping API could exceed the cap slightly. The Anthropic Console spend limit remains the real backstop.
+
 ### D21. Be a polite client: per-source polling intervals (`min_interval_minutes`)
 - Banks do not need polling every 30 minutes, and Morgan Stanley's site (behind Cloudflare) started answering with an
   anti-bot page (HTTP 429, no `Retry-After`) after repeated test runs. Retrying harder is pointless and I will not try to

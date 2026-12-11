@@ -35,6 +35,7 @@ class CycleReport:
     judge_blocked: int = 0
     judge_failed: int = 0
     judge_fatal: str = ""
+    judge_capped: bool = False   # today's JUDGE_MAX_PER_DAY is used up and jobs are still waiting for a verdict
     failures: list[tuple[str, str]] = field(default_factory=list)
     notify_errors: list[str] = field(default_factory=list)
 
@@ -149,8 +150,29 @@ async def ingest(
 JUDGE_CONCURRENCY = 4
 
 
+async def _note_daily_cap(
+    settings: Settings, store: Store, notifier: Notifier, report: CycleReport, day_start: str
+) -> None:
+    """Say so, once per UTC day, when the day's judge budget is used up while jobs still wait for a verdict."""
+    if store.judged_since(day_start) < settings.judge_max_per_day or not store.unjudged(1):
+        return
+    report.judge_capped = True
+    today = day_start[:10]
+    if store.get_meta("judge_cap_notified") == today:
+        return
+    try:
+        await notifier.send_text(
+            f"<b>Judge daily cap reached</b>\n{settings.judge_max_per_day} jobs judged today (JUDGE_MAX_PER_DAY). "
+            "The rest are judged tomorrow; until then they use rule-based scores."
+        )
+        store.set_meta("judge_cap_notified", today)
+    except Exception as exc:  # noqa: BLE001
+        report.notify_errors.append(str(exc))
+
+
 async def judge_pending(
-    settings: Settings, store: Store, judge: Judge, notifier: Notifier, report: CycleReport
+    settings: Settings, store: Store, judge: Judge, notifier: Notifier, report: CycleReport,
+    now: datetime | None = None,
 ) -> None:
     """Judge matched jobs the LLM has not seen yet (rule-survivors only, each job exactly once).
 
@@ -158,9 +180,16 @@ async def judge_pending(
     really occurs in the posting. Transient errors leave the job unjudged (retried next cycle). A refusal or
     unusable output is recorded so we do not retry it forever. Billing/auth errors are fatal for the whole
     cycle: stop calling, tell the user once, and fall back to rule scores.
+
+    Spend ceiling: at most JUDGE_MAX_PER_DAY verdicts per UTC day (counted from the stored verdicts, so it survives
+    restarts), on top of the per-cycle cap. Past it, jobs keep their rule scores and are judged the next day.
     """
-    rows = store.unjudged(settings.judge_max_per_cycle)
+    day_start = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0).isoformat(timespec="seconds")
+    left = settings.judge_max_per_day - store.judged_since(day_start)
+    rows = store.unjudged(min(settings.judge_max_per_cycle, max(left, 0)))
     if not rows:
+        await _note_daily_cap(settings, store, notifier, report, day_start)
         return
     sem = asyncio.Semaphore(JUDGE_CONCURRENCY)
     fatal: list[str] = []
@@ -208,6 +237,7 @@ async def judge_pending(
                 report.notify_errors.append(str(exc))
     elif report.judged:
         store.set_meta("judge_alerted", "")   # healthy again: re-arm the one-time alert
+    await _note_daily_cap(settings, store, notifier, report, day_start)
     log.info("judge: %d judged, %d blocked, %d failed", report.judged, report.judge_blocked, report.judge_failed)
 
 
@@ -230,7 +260,7 @@ async def run_cycle(
     # 1) fetch + ingest, 2) judge what the rules let through, 3) notify
     await ingest(settings, profile, companies, store, client, report)
     if judge is not None:
-        await judge_pending(settings, store, judge, notifier, report)
+        await judge_pending(settings, store, judge, notifier, report, now)
     if baseline:
         await _send_baseline(settings, store, notifier, report, now)
     else:

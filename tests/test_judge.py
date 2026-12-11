@@ -290,6 +290,38 @@ def test_billing_error_stops_calls_alerts_once_and_falls_back_to_rule_scores(set
     assert any("Frontend Engineer" in m for m in n.sent)               # jobs were still announced with rule scores
 
 
+def test_daily_cap_stops_judge_calls_says_so_once_and_resets_next_day(tmp_path, profile):
+    """The $1/month ceiling as a job count: after JUDGE_MAX_PER_DAY verdicts the day's judging stops, the rest fall
+    back to rule scores (and are still announced), you hear about it once, and the next UTC day starts fresh."""
+    settings = Settings("", "", tmp_path / "db", 75, 55, 7, 30, 4, judge_max_per_day=3)
+    store, n = baselined(settings, profile)
+    jobs = [make_job(title=f"Frontend Engineer, {team}", external_id=team, **STRONG)
+            for team in ("Growth", "Payments", "Search", "Maps", "Chat")]
+    judge = FakeJudge(lambda t: outcome())
+
+    r = run(settings, profile, store, n, jobs, judge)
+    assert r.judged == 3 and len(judge.calls) == 3
+    assert sum("Judge daily cap" in m for m in n.sent) == 1
+    assert any(m for m in n.sent if "Frontend Engineer" in m)             # the 2 un-judged jobs were still announced
+
+    run(settings, profile, store, n, jobs, judge)
+    assert len(judge.calls) == 3                                           # still capped later the same day
+    assert sum("Judge daily cap" in m for m in n.sent) == 1                # and no second notice
+
+    store.db.execute("UPDATE jobs SET judged_at = '2026-11-05T12:00:00+00:00' WHERE judged_at IS NOT NULL")  # "yesterday"
+    run(settings, profile, store, n, jobs, judge)
+    assert len(judge.calls) == 5                                           # the 2 leftovers get their verdicts today
+
+
+def test_unjudged_spends_the_budget_on_jobs_you_have_not_been_told_about_first(profile):
+    store = Store(":memory:")
+    told = make_job(title="Frontend Engineer, Growth", external_id="told", **STRONG)      # higher rule score
+    fresh = make_job(title="Frontend Engineer, Search", external_id="fresh", description="React")
+    store.upsert_jobs([told, fresh], lambda j: cycle.evaluate(j, profile))
+    store.mark_notified([told.key], "alert")
+    assert [r["key"] for r in store.unjudged(10)] == [fresh.key, told.key]    # told is still judged, just later
+
+
 def test_no_judge_means_rule_scores_only(settings, profile):
     store, n = baselined(settings, profile)
     r = run(settings, profile, store, n, [make_job(title="Frontend Engineer", external_id="1", **STRONG)], None)

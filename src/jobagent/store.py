@@ -151,14 +151,19 @@ class Store:
         ).fetchall()
 
     def unjudged(self, limit: int) -> list[sqlite3.Row]:
-        """Matched, open jobs the judge has not seen yet. Best rule-score first, so a cap spends tokens where
-        they matter most; the rest are picked up next cycle."""
+        """Matched, open jobs the judge has not seen yet. Jobs you have not been told about come first (a verdict
+        can still change what you are sent), then best rule-score first, so a cap spends tokens where they matter
+        most; the rest are picked up next cycle. Already-announced jobs are still judged, to complete the record."""
         return self.db.execute(
             """SELECT * FROM jobs
                WHERE status = 'matched' AND judge_json IS NULL AND closed_at IS NULL
-               ORDER BY score DESC, first_seen_at DESC LIMIT ?""",
+               ORDER BY (notified_at IS NULL) DESC, score DESC, first_seen_at DESC LIMIT ?""",
             (limit,),
         ).fetchall()
+
+    def judged_since(self, since: str) -> int:
+        """How many verdicts (including recorded refusals, which also cost a call) were stored at or after `since`."""
+        return self.db.execute("SELECT COUNT(*) FROM jobs WHERE judged_at >= ?", (since,)).fetchone()[0]
 
     def apply_judgement(
         self, key: str, *, judge_json: str, model: str, score: int | None = None,
