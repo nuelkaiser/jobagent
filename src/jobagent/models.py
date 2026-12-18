@@ -67,7 +67,7 @@ class Job(BaseModel):
     def fingerprint(self) -> str:
         """Same role posted twice (two boards, re-listed) hashes the same."""
         raw = "|".join((_norm(self.company), _norm(self.title), _norm(self.location_raw)))
-        return hashlib.sha1(raw.encode()).hexdigest()[:16]
+        return hashlib.sha1(raw.encode(), usedforsecurity=False).hexdigest()[:16]   # a dedupe key, not a security hash
 
 
 class Signals(BaseModel):

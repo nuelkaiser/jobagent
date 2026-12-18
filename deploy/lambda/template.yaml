@@ -23,16 +23,16 @@ Parameters:
     Default: claude-haiku-5-5
   DigestMinScore:
     Type: Number
-    Default: 40
+    Default: "40"
   AlertMinScore:
     Type: Number
-    Default: 75
+    Default: "75"
   DigestHourUtc:
     Type: Number
-    Default: 7
+    Default: "7"
   ReservedConcurrency:
     Type: Number
-    Default: 1
+    Default: "1"
     Description: >
       Concurrent runs reserved for the function (1 = never two cycles at once). New AWS accounts have an account-wide
       limit of 10 and AWS refuses any reservation that leaves fewer than 10 unreserved, so there use 0 (no reservation)

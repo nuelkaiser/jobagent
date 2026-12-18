@@ -3,7 +3,7 @@ import json
 from jobagent.config import Settings
 from jobagent.explain import explain_job, find_jobs
 from jobagent.filters import evaluate, prelim_score, score_breakdown
-from jobagent.judge import JudgeOutcome, JudgeResult, effective_eligibility, score_from, score_parts
+from jobagent.judge import JudgeResult, score_from, score_parts
 from jobagent.store import Store
 from conftest import make_job
 

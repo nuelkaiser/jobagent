@@ -3,7 +3,6 @@
 import asyncio
 
 from jobagent import cycle
-from jobagent.config import Settings
 from jobagent.filters import evaluate, passes_precheck
 from jobagent.models import CompanyEntry
 from jobagent.sources import avature, barclays, goldman, oracle, workday

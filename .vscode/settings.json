@@ -1,0 +1,7 @@
+{
+  "yaml.customTags": [
+    "!Ref", "!Sub", "!Sub sequence", "!GetAtt", "!GetAtt sequence", "!ImportValue", "!Base64", "!GetAZs",
+    "!Join sequence", "!Select sequence", "!Split sequence", "!FindInMap sequence",
+    "!If sequence", "!Not sequence", "!Equals sequence", "!And sequence", "!Or sequence", "!Condition"
+  ]
+}
