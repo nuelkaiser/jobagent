@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 
+import httpx
 import pytest
 
 from jobagent import cycle
@@ -133,6 +134,21 @@ def test_a_suppressed_duplicate_does_not_extend_the_window(settings, profile):
     store.db.execute("UPDATE jobs SET notified_at = '2026-01-01T00:00:00+00:00' WHERE key = 'greenhouse:acme:1'")
     window_start = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
     assert store.fingerprint_notified(fp, since=window_start) is False   # the duplicate was marked just now: ignored
+
+
+def _status_error(status, url, location=None):
+    request = httpx.Request("GET", url)
+    headers = {"Location": location} if location else {}
+    return httpx.HTTPStatusError(f"HTTP {status}", request=request, response=httpx.Response(status, headers=headers, request=request))
+
+
+def test_a_failed_request_names_the_host_and_where_it_redirected():
+    """JPMorgan answered 'HTTP 302' from AWS and the log could not say where it was sent. Hosts and paths only:
+    query strings are left out of logs and Telegram alerts."""
+    err = _status_error(302, "https://jpmc.example/hcmRestApi/jobs?finder=abc", "https://login.example/sso?next=/x")
+    assert cycle._describe(err) == "HTTP 302 from jpmc.example -> login.example/sso"
+    assert cycle._describe(_status_error(302, "https://jpmc.example/a", "/maintenance")) == "HTTP 302 from jpmc.example -> jpmc.example/maintenance"
+    assert cycle._describe(_status_error(429, "https://ms.example/wday/jobs?x=1")) == "HTTP 429 from ms.example"
 
 
 def test_daily_digest_once_per_day_after_digest_hour(settings, profile):

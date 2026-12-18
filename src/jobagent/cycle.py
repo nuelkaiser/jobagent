@@ -102,7 +102,12 @@ def new_http_client() -> httpx.AsyncClient:
 
 def _describe(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
-        return f"HTTP {exc.response.status_code}"
+        host = exc.request.url.host
+        text = f"HTTP {exc.response.status_code} from {host}"
+        if location := exc.response.headers.get("location"):
+            target = httpx.URL(location)          # may be relative ("/login"); host and path only, never a query string
+            text += f" -> {target.host or host}{target.path}"
+        return text
     return f"{type(exc).__name__}: {exc}"[:200]
 
 
