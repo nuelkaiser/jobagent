@@ -39,8 +39,17 @@ Parameters:
       until a Service Quotas increase for "Concurrent executions" is granted. See README, Troubleshooting.
 
 Conditions:
-  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
-  UseReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+  # Long form (Fn::Not, not !Not): the editor's SAM schema expects an object here and flags the short form.
+  HasAlertEmail:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: AlertEmail
+          - ""
+  UseReservedConcurrency:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: ReservedConcurrency
+          - 0
 
 Resources:
   StateBucket:
