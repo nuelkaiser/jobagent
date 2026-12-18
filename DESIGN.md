@@ -249,6 +249,16 @@ ways no regex sees, which is why alerts show the quote.
 - **What this design cannot do:** a second writer (a web UI, a Telegram webhook, an application tracker) breaks the
   single-writer assumption and would need a real database (DynamoDB or Postgres) behind `store.py`. That is a deliberate,
   known boundary of this choice, not an oversight.
+- **First real deploy (2026-12-18, eu-west-2) - what the estimates got wrong:**
+  1. *Concurrency limit:* a new account's total Lambda concurrency is 10 and AWS refuses a reservation that leaves fewer than
+     10 unreserved, so `ReservedConcurrentExecutions: 1` failed the stack. It is now the `ReservedConcurrency` parameter
+     (0 = none) until a quota increase is granted. Without it, single-writer safety rests on the 900 s timeout being shorter
+     than the 30-minute schedule and on the ETag check.
+  2. *The ETag check worked, but the schedule fires at creation:* the first scheduled run started ~45 s after the stack
+     existed and overlapped my manual first run. The loser refused to save (`StateConflict`), so the database stayed correct,
+     but it had already sent its Telegram messages: duplicates. That is the at-least-once trade-off in action.
+  3. *Measured:* 81 s per cycle (estimate 123 s), peak memory 436-446 MB of 512, hence 768 MB now. Morgan Stanley (429 from a
+     home connection) fetched fine from AWS; JPMorgan answered HTTP 302 from AWS. Not worked around.
 - **Verification so far:** the handler is unit-tested against fake S3/SSM clients (state conflicts, crash-safe push,
   first-run, secret allow-listing, no `.env`), the package builds for Linux arm64 without Docker, and the template passes
   `cfn-lint` in two regions (the linter was shown to catch planted errors). **Not yet done: an actual deploy**, so IAM,

@@ -83,7 +83,9 @@ $env:DB_PATH = "data/prod.db"; python -m jobagent top
 | Symptom | Cause / fix |
 |---|---|
 | `AccessDenied` on the first run | The role needs `s3:ListBucket`; without it S3 answers 403 instead of "not found" for a missing object. The template grants it. |
-| `StateConflict` error | Something else wrote `jobagent.db` during a run. Reserved concurrency 1 should prevent two cycles; check for manual uploads. The run refuses to overwrite. |
+| `StateConflict` error | Something else wrote `jobagent.db` during a run. Reserved concurrency 1 should prevent two cycles; check for manual uploads. The run refuses to overwrite (the database is safe), but it may already have sent its Telegram messages, so you can see duplicates. |
+| Deploy fails: "decreases account's UnreservedConcurrentExecution below its minimum value of [10]" | New AWS accounts have an account-wide limit of 10 concurrent executions and AWS will not let a reservation leave fewer than 10 unreserved. Deploy with `ReservedConcurrency=0`, request an increase in Service Quotas (Lambda, "Concurrent executions"), then redeploy with `ReservedConcurrency=1`. |
+| Two runs at once right after the first deploy | The schedule fires about a minute after the stack is created. Do not invoke by hand during the first minutes; upload the seed database only after checking the logs. |
 | `Judge paused` in Telegram | Anthropic credits ran out or the key is invalid. Alerts continue with rule-based scores. |
 | Sources failing (HTTP 429) | A career site rate-limited us. It is retried with backoff and reported in Telegram after 3 failed cycles. |
 

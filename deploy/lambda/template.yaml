@@ -30,9 +30,17 @@ Parameters:
   DigestHourUtc:
     Type: Number
     Default: 7
+  ReservedConcurrency:
+    Type: Number
+    Default: 1
+    Description: >
+      Concurrent runs reserved for the function (1 = never two cycles at once). New AWS accounts have an account-wide
+      limit of 10 and AWS refuses any reservation that leaves fewer than 10 unreserved, so there use 0 (no reservation)
+      until a Service Quotas increase for "Concurrent executions" is granted. See README, Troubleshooting.
 
 Conditions:
   HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+  UseReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, 0]]
 
 Resources:
   StateBucket:
@@ -67,11 +75,16 @@ Resources:
       Runtime: python3.12             # keep in step with PY_VERSION in build.py
       Architectures: [arm64]          # keep in step with PLATFORMS in build.py
       CodeUri: ../../build/lambda/    # produced by: python deploy/lambda/build.py
-      MemorySize: 512
+      MemorySize: 768                 # measured on AWS: a normal cycle peaked at 436-446 MB, too close to 512 MB. More memory
+                                      # also buys CPU, so runs get shorter and the bill stays inside the free allowance.
       Timeout: 900                    # Lambda's maximum. The first (baseline) run is the longest: ~5.5 min measured locally
-                                      # (~2.5 of them judging ~165 jobs), and 512 MB is a fraction of a CPU. Billing is by
-                                      # time used, so a high limit costs nothing; a hard timeout would skip saving state.
-      ReservedConcurrentExecutions: 1 # SQLite-in-S3 is safe only with a single writer: never two cycles at once
+                                      # (~2.5 of them judging ~165 jobs), and a small memory size is a fraction of a CPU.
+                                      # Billing is by time used, so a high limit costs nothing; a hard timeout would skip
+                                      # saving state.
+      # SQLite-in-S3 is safe only with a single writer: never two cycles at once. With no reservation (new accounts)
+      # that still holds for scheduled runs (900 s timeout < 30 min schedule); a manual invoke that overlaps one is
+      # caught by the ETag check in aws_handler (StateConflict) before it can overwrite the other's state.
+      ReservedConcurrentExecutions: !If [UseReservedConcurrency, !Ref ReservedConcurrency, !Ref "AWS::NoValue"]
       EventInvokeConfig:
         MaximumRetryAttempts: 0       # a failed run is retried by the next schedule tick, not by a retry storm
       Environment:
