@@ -28,7 +28,6 @@ companies:
   - {name: Dropbox,     ats: greenhouse, slug: dropbox,     tier: A}
 
   # --- Ashby ---
-  - {name: Deel,        ats: ashby, slug: deel,     tier: B, notes: "board exists but had 0 openings at probe time"}
   - {name: Andela,      ats: ashby, slug: andela,   tier: B}
   - {name: Cohere,      ats: ashby, slug: cohere,   tier: A, notes: "Toronto-based"}
   - {name: OpenAI,      ats: ashby, slug: openai,   tier: A}
