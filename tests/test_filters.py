@@ -148,6 +148,24 @@ def test_numbered_levels(profile, title, ok):
 
 
 @pytest.mark.parametrize(
+    "text,years",
+    [
+        # an age requirement is not an experience requirement (Amazon's boilerplate: it cost its early-career roles -20)
+        ("Basic qualifications: - Are 18 years of age or older - Bachelor's degree", None),
+        ("You must be at least 18 years old", None),
+        ("Applicants must be 18+ years of age", None),
+        ("Candidates should be 18 years or older", None),
+        # real experience asks still count, including next to an age line
+        ("Are 18 years of age or older. 3+ years of experience building web apps", 3),
+        ("5 years of professional experience", 5),
+        ("2 years' experience with React", 2),
+    ],
+)
+def test_an_age_requirement_is_not_years_of_experience(profile, text, years):
+    assert extract_signals(make_job(description=text), profile).min_years == years
+
+
+@pytest.mark.parametrize(
     "title,ok",
     [
         # Salesforce writes its levels as letters: AMTS < MTS < SMTS (senior) < LMTS (lead) < PMTS (principal)

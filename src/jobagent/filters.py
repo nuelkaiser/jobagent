@@ -55,7 +55,10 @@ _SPONSOR = re.compile(
 
 
 # "5+ years", "3-5 years", "7 yrs". The smallest figure is the real floor ("3-5 years" asks for 3).
-_YEARS = re.compile(r"(?i)\b(\d{1,2})\s*\+?\s*(?:-|–|to)?\s*(?:\d{1,2}\s*)?\+?\s*(?:years|yrs)\b")
+# "18 years of age" / "18 years old" / "18 years or older" is an age rule, not an experience ask (Amazon lists it first).
+_YEARS = re.compile(
+    r"(?i)\b(\d{1,2})\s*\+?\s*(?:-|–|to)?\s*(?:\d{1,2}\s*)?\+?\s*(?:years|yrs)\b(?!\s+(?:of\s+age|old|or\s+older)\b)"
+)
 
 
 def extract_signals(job: Job, profile: Profile) -> Signals:
