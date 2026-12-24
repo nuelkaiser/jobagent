@@ -103,6 +103,14 @@ companies:
              hydrate_concurrency: 1,
              min_interval_minutes: 55}
 
+  # --- Amazon: custom JSON feed behind amazon.jobs (one request series per country; ~220 software jobs, ~2 MB) ---
+  - name: Amazon
+    ats: amazon
+    slug: amazon
+    tier: A
+    notes: "amazon.jobs search.json, category software-development; early-career roles are found by title (Intern, Early Career)"
+    params: {countries: [GBR, CAN, SGP, DEU, NLD], category: software-development, min_interval_minutes: 55}
+
 # Not on any supported platform yet (probed 2026-11-07). Each needs its own adapter.
 pending_custom:
   - {name: Automattic,    tier: B}

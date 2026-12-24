@@ -40,7 +40,7 @@ def test_ingest_skips_sources_polled_more_recently_than_their_interval(profile, 
 
 def test_every_bank_in_companies_yaml_is_polled_less_often_than_every_cycle():
     banks = {c.name: c.params.get("min_interval_minutes") for c in load_companies()
-             if c.ats in ("workday", "oracle", "goldman", "barclays", "avature")}
+             if c.ats in ("workday", "oracle", "goldman", "barclays", "avature", "amazon")}
     # the five original banks must still be there (a loader bug must not drop them), and any later heavy-platform
     # source (Salesforce on Workday...) must also have an interval
     assert banks.keys() >= {"Morgan Stanley", "JPMorgan", "Goldman Sachs", "Barclays", "Bloomberg"}

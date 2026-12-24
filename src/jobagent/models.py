@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 Ats = Literal[
     "greenhouse", "lever", "ashby",              # simple public JSON boards
     "workday", "oracle", "goldman", "barclays", "avature",  # bank-style career sites
+    "amazon",                                    # custom JSON feed (amazon.jobs)
 ]
 
 # What the rule-based classifier thinks about where the job can be done from.

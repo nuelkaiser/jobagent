@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from ..models import Ats, CompanyEntry, Job
-from . import ashby, avature, barclays, goldman, greenhouse, lever, oracle, workday
+from . import amazon, ashby, avature, barclays, goldman, greenhouse, lever, oracle, workday
 
 Fetcher = Callable[[httpx.AsyncClient, CompanyEntry], Awaitable[list[Job]]]
 Hydrator = Callable[[httpx.AsyncClient, CompanyEntry, Job], Awaitable[Job]]
@@ -25,6 +25,7 @@ FETCHERS: dict[Ats, Fetcher] = {
     "goldman": goldman.fetch,
     "barclays": barclays.fetch,
     "avature": avature.fetch,
+    "amazon": amazon.fetch,
 }
 
 HYDRATORS: dict[Ats, Hydrator] = {
