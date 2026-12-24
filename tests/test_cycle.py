@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -164,6 +165,41 @@ def test_daily_digest_once_per_day_after_digest_hour(settings, profile):
     n.sent.clear()
     run(settings, profile, store, n, [mid], now=NOON)
     assert n.sent == []                                  # already sent today
+
+
+def test_digest_sends_the_best_n_and_the_rest_wait_for_tomorrow(settings, profile):
+    """A newly added source can bring dozens of matches at once; the digest must stay readable, and nothing is lost."""
+    small = dataclasses.replace(settings, digest_max_items=2)
+    store, n = Store(":memory:"), FakeNotifier()
+    run(small, profile, store, n, [], now=EARLY)                                   # baseline out of the way
+    stack = "React TypeScript JavaScript Node.js"
+    jobs = [make_job(title=f"Software Engineer {name}", external_id=name, description=stack + extra)
+            for name, extra in [("A", ""), ("B", " Next.js"), ("C", ""), ("D", " Next.js GraphQL"), ("E", "")]]
+    n.sent.clear()
+    run(small, profile, store, n, jobs, now=NOON)
+    assert len(n.sent) == 1 and "best 2 of 5" in n.sent[0]
+    assert "Software Engineer D" in n.sent[0] and "Software Engineer B" in n.sent[0]   # the highest scores go first
+    assert len(store.pending(0)) == 3                                               # the others are still waiting
+
+    n.sent.clear()
+    day2 = NOON + timedelta(days=1)
+    run(small, profile, store, n, jobs, now=day2)
+    assert len(n.sent) == 1 and "best 2 of 3" in n.sent[0]
+    run(small, profile, store, n, jobs, now=day2 + timedelta(days=1))
+    assert "Daily digest" in n.sent[-1] and "best" not in n.sent[-1]               # last one: nothing left over, plain heading
+    assert store.pending(0) == []
+
+
+def test_digest_below_the_cap_is_unchanged_and_zero_means_no_cap(settings, profile):
+    for cap in (25, 0):
+        s = dataclasses.replace(settings, digest_max_items=cap)
+        store, n = Store(":memory:"), FakeNotifier()
+        run(s, profile, store, n, [], now=EARLY)
+        jobs = [make_job(title=f"Software Engineer {i}", external_id=str(i), description="React TypeScript JavaScript Node.js")
+                for i in range(4)]
+        n.sent.clear()
+        run(s, profile, store, n, jobs, now=NOON)
+        assert len(n.sent) == 1 and "best" not in n.sent[0] and store.pending(0) == []
 
 
 def test_vanished_jobs_are_closed_and_empty_fetch_is_ignored(settings, profile):

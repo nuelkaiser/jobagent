@@ -237,6 +237,28 @@ ways no regex sees, which is why alerts show the quote.
   no description (judged on title + location) and it is never re-fetched, the same behaviour as the banks. `jobagent check`
   now evaluates listings without descriptions, so its match counts ignore description-based signals.
 
+### D25. Amazon: a custom adapter, and three things its first live run exposed
+- amazon.jobs serves a JSON feed (`/en/search.json`; robots.txt disallows only `/internal`). The listing already holds the
+  description and the qualifications, so no per-job call. Quirks found by probing, each pinned by a test: the `country[]`
+  spelling is silently ignored (I first mis-reported a worldwide count as "UK jobs"), repeating `country=` does not combine
+  countries, so there is one request series per country; `is_intern` / `university_job` were empty on every job, so early
+  career is recognised from the title; the readable country name is only inside the `locations` JSON ("GBR" alone means
+  nothing to the location rules). Measured: 223 software jobs in GBR/CAN/SGP/DEU/NLD, 1.9 MB, polled about hourly.
+- **Title gap:** Amazon writes "Software Dev Engineer", which the title gate did not accept, so its internships ("2027 Software
+  Dev Engineer Intern") would have been silently dropped. Fixed with one `title_include` entry.
+- **Signal bug:** every Amazon posting says "Are 18 years of age or older"; `extract_signals` read that as 18 years of
+  experience and took 20 points off the early-career roles. Age phrases are now excluded.
+- **Flood protection:** 115 of Amazon's 223 jobs pass the rules (mostly Canada, score 40-44). Added `DIGEST_MAX_ITEMS`
+  (default 25): the digest sends the best N by score and leaves the rest un-notified for the next day, so adding a source
+  cannot bury the list and nothing is lost. Cost: a good new job can queue behind older ones with a higher score.
+
+### D26. What the agent looks for: both programmes and full-time entry roles
+- Decision (2026-12-24): internships/graduate programmes **and** full-time entry-level roles. The seniority gate already
+  encodes it: early-career terms always pass; plain "Software Engineer" and level I/II pass (3.5 years fits); Senior, Staff,
+  Principal, Lead, Manager, Director, VP, architect, numbered levels 3-5 and Salesforce's SMTS/LMTS/PMTS are out.
+- Programmes have year rules (graduation year, "penultimate year") that rules cannot judge; the LLM judge flags a mismatch
+  with the 2027 graduation as a red flag rather than dropping the job.
+
 ### D21. Be a polite client: per-source polling intervals (`min_interval_minutes`)
 - Banks do not need polling every 30 minutes, and Morgan Stanley's site (behind Cloudflare) started answering with an
   anti-bot page (HTTP 429, no `Retry-After`) after repeated test runs. Retrying harder is pointless and I will not try to

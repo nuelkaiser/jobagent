@@ -351,10 +351,16 @@ async def _send_alerts_and_digest(
 
     today = now.date().isoformat()
     if now.hour >= settings.digest_hour_utc and store.get_meta("last_digest_date") != today:
-        rest = [r for r in keep if r["key"] not in alert_keys]
+        rest = [r for r in keep if r["key"] not in alert_keys]   # best score first (Store.pending)
+        heading, total = "Daily digest", len(rest)
+        if 0 < settings.digest_max_items < total:
+            # A new source can bring dozens of matches at once. Send the best; the others stay un-notified and
+            # are picked up tomorrow, so nothing is lost and the message stays readable.
+            rest = rest[: settings.digest_max_items]
+            heading = f"Daily digest, best {len(rest)} of {total}, the rest follow tomorrow"
         try:
             if rest:
-                for chunk in format_digest(rest, "Daily digest"):
+                for chunk in format_digest(rest, heading):
                     await notifier.send_text(chunk)
                 store.mark_notified([r["key"] for r in rest], "digest")
                 report.digest_sent += 1
