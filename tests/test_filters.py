@@ -147,6 +147,22 @@ def test_numbered_levels(profile, title, ok):
     assert check_title(title, profile)[0] is ok
 
 
+@pytest.mark.parametrize(
+    "title,ok",
+    [
+        # Salesforce writes its levels as letters: AMTS < MTS < SMTS (senior) < LMTS (lead) < PMTS (principal)
+        ("Software Engineering LMTS", False),
+        ("Software Engineering SMTS - Platform", False),
+        ("Software Engineering PMTS", False),
+        ("Software Engineering AMTS", True),
+        ("Software Engineering MTS", True),
+        ("Software Engineer, Database Systems - Database.com", True),
+    ],
+)
+def test_vendor_level_codes(profile, title, ok):
+    assert check_title(title, profile)[0] is ok
+
+
 def test_us_onsite_is_dropped_with_reason(profile):
     d = evaluate(make_job(location="New York, NY"), profile)
     assert not d.keep and d.bucket == "ONSITE_BLOCKED" and "New York" in d.reason

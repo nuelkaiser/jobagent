@@ -91,6 +91,18 @@ companies:
     notes: "Avature portal (robots.txt allows /careers); careers.bloomberg.com is bot-walled and not used"
     params: {host: bloomberg.avature.net, portal: careers, min_interval_minutes: 55}
 
+  # --- Big tech on Workday (same adapter as Morgan Stanley) ---
+  - name: Salesforce
+    ats: workday
+    slug: salesforce
+    tier: A
+    notes: "Workday; paged by country facet. The facet has an unusually long name on this site (see country_facet)"
+    params: {host: salesforce.wd12.myworkdayjobs.com, tenant: salesforce, site: External_Career_Site,
+             country_facet: "CF_-_REC_-_LRV_-_Job_Posting_Anchor_-_Country_from_Job_Posting_Location_Extended",
+             countries: [United Kingdom, Canada, Singapore, Germany, Netherlands],
+             hydrate_concurrency: 1,
+             min_interval_minutes: 55}
+
 # Not on any supported platform yet (probed 2026-11-07). Each needs its own adapter.
 pending_custom:
   - {name: Automattic,    tier: B}

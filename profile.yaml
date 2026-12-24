@@ -145,6 +145,10 @@ seniority_exclude:
   - developer 3
   - developer 4
   - developer 5
+  # Salesforce writes grades as letter codes: AMTS < MTS < SMTS (senior) < LMTS (lead) < PMTS (principal).
+  - smts
+  - lmts
+  - pmts
 
 early_career_terms:
   - intern
