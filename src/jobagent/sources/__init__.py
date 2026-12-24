@@ -28,6 +28,7 @@ FETCHERS: dict[Ats, Fetcher] = {
 }
 
 HYDRATORS: dict[Ats, Hydrator] = {
+    "greenhouse": greenhouse.hydrate,
     "workday": workday.hydrate,
     "oracle": oracle.hydrate,
     "barclays": barclays.hydrate,

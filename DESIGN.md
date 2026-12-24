@@ -228,9 +228,14 @@ ways no regex sees, which is why alerts show the quote.
   businesses or US-only). Identity is checked by looking at locations and job URLs before adding.
 - Cost of the list: Greenhouse is fetched with `content=true`, so every cycle downloads every description (the existing
   boards already total well over 100 MB per cycle; the new ones add about 12 MB). Lambda memory is fixed, not elastic; the
-  peak is set by the largest boards fetched at the same time (Anthropic, 11 MB), which none of the new ones exceed. The real
-  fix, if it is ever needed, is the bank approach: list without content, then fetch descriptions only for new jobs that pass
-  the free title/location checks (`hydrate_new`).
+  peak is set by the largest boards fetched at the same time (Anthropic, 11 MB), which none of the new ones exceed.
+- **Fixed the same day:** Greenhouse is now listed *without* `content=true` and has a hydrator (`GET .../jobs/{id}`), so
+  descriptions are fetched only for new jobs that pass the free title/location checks (`hydrate_new`, the bank approach).
+  Measured live on Stripe + Canonical + Okta + Moniepoint (1,425 jobs, 44 matched): 48 requests, 1.9 MB, versus about
+  12 MB before; every matched job still had its description. Known jobs are never re-fetched, and `upsert_jobs` only
+  refreshes `last_seen_at` for them, so nothing stored is overwritten. Trade-off: a failed detail fetch keeps the job with
+  no description (judged on title + location) and it is never re-fetched, the same behaviour as the banks. `jobagent check`
+  now evaluates listings without descriptions, so its match counts ignore description-based signals.
 
 ### D21. Be a polite client: per-source polling intervals (`min_interval_minutes`)
 - Banks do not need polling every 30 minutes, and Morgan Stanley's site (behind Cloudflare) started answering with an

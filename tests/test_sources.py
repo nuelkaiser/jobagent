@@ -1,5 +1,10 @@
+import asyncio
+
+import httpx
+
+from conftest import make_job
 from jobagent.models import CompanyEntry
-from jobagent.sources import ashby, greenhouse, lever
+from jobagent.sources import HYDRATORS, ashby, greenhouse, lever
 from jobagent.sources.base import html_to_text
 
 
@@ -24,6 +29,51 @@ def test_greenhouse_parse():
     j = jobs[0]
     assert (j.company, j.title, j.location_raw, j.description_text) == ("Monzo", "Software Engineer", "London", "Hi")
     assert j.posted_at is not None and j.key == "greenhouse:monzo:1"
+
+
+def _greenhouse_client(handler):
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def test_greenhouse_listing_does_not_ask_for_descriptions():
+    """A board is listed every 30 minutes; the descriptions (the bulk of the bytes) are fetched only for new jobs."""
+    seen = []
+
+    def handler(req):
+        seen.append(req.url)
+        return httpx.Response(200, json={"jobs": [
+            {"id": 7, "title": "Software Engineer", "absolute_url": "https://x/7", "location": {"name": "London"}},
+        ]})
+
+    async def go():
+        async with _greenhouse_client(handler) as c:
+            return await greenhouse.fetch(c, entry("greenhouse", "monzo"))
+
+    jobs = asyncio.run(go())
+    assert [j.external_id for j in jobs] == ["7"] and jobs[0].description_text == ""
+    assert len(seen) == 1 and "content" not in seen[0].params
+
+
+def test_greenhouse_hydrate_loads_one_jobs_description():
+    seen = []
+
+    def handler(req):
+        seen.append(req.url.path)
+        return httpx.Response(200, json={"id": 7, "content": "&lt;p&gt;Build &amp;amp; ship React&lt;/p&gt;"})
+
+    job = make_job(source="greenhouse", board="monzo", external_id="7")
+
+    async def go():
+        async with _greenhouse_client(handler) as c:
+            return await greenhouse.hydrate(c, entry("greenhouse", "monzo"), job)
+
+    out = asyncio.run(go())
+    assert seen == ["/v1/boards/monzo/jobs/7"]
+    assert out.description_text == "Build & ship React" and out.title == job.title
+
+
+def test_greenhouse_is_a_hydrating_source():
+    assert "greenhouse" in HYDRATORS
 
 
 def test_lever_parse():
@@ -51,7 +101,6 @@ def test_ashby_parse_skips_unlisted_and_merges_locations():
 
 
 def test_fingerprint_matches_across_boards():
-    from conftest import make_job
     a = make_job(source="greenhouse", external_id="1")
     b = make_job(source="lever", external_id="zzz")
     assert a.fingerprint == b.fingerprint and a.key != b.key

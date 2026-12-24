@@ -30,5 +30,12 @@ def parse(payload: dict, entry: CompanyEntry) -> list[Job]:
 
 
 async def fetch(client: httpx.AsyncClient, entry: CompanyEntry) -> list[Job]:
-    payload = await get_json(client, URL.format(slug=entry.slug), params={"content": "true"})
+    # No `content=true`: descriptions are most of the bytes (Anthropic's board is 11 MB with them) and a board is listed
+    # every cycle. They are fetched one by one, only for new jobs that pass the free checks (see `hydrate`).
+    payload = await get_json(client, URL.format(slug=entry.slug))
     return parse(payload, entry)
+
+
+async def hydrate(client: httpx.AsyncClient, entry: CompanyEntry, job: Job) -> Job:
+    data = await get_json(client, f"{URL.format(slug=entry.slug)}/{job.external_id}")
+    return job.model_copy(update={"description_text": html_to_text(data.get("content"))})
