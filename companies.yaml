@@ -26,6 +26,16 @@ companies:
   - {name: MongoDB,     ats: greenhouse, slug: mongodb,     tier: A}
   - {name: Twilio,      ats: greenhouse, slug: twilio,      tier: A}
   - {name: Dropbox,     ats: greenhouse, slug: dropbox,     tier: A}
+  # Added 2026-12-24 after dry-running each board through profile.yaml (see DESIGN.md D24).
+  - {name: Moniepoint,  ats: greenhouse, slug: moniepoint,  tier: B, notes: "Nigerian fintech; Lagos and remote-in-Nigeria roles. 0 software matches at probe time"}
+  - {name: Jumia,       ats: greenhouse, slug: jumia,       tier: B, notes: "Nigeria/Ghana/Egypt; 0 software matches at probe time"}
+  - {name: Luno,        ats: greenhouse, slug: luno,        tier: B, notes: "South Africa; 0 software matches at probe time"}
+  - {name: Pinterest,   ats: greenhouse, slug: pinterest,   tier: A, notes: "Toronto early-career/intern roles"}
+  - {name: Okta,        ats: greenhouse, slug: okta,        tier: A, notes: "Toronto SWE II roles; large board (~4 MB per fetch)"}
+  - {name: Brex,        ats: greenhouse, slug: brex,        tier: C, notes: "Vancouver roles; large board (~3 MB)"}
+  - {name: Reddit,      ats: greenhouse, slug: reddit,      tier: A, notes: "Ontario remote; large board (~2 MB)"}
+  - {name: Thunes,      ats: greenhouse, slug: thunes,      tier: C, notes: "Singapore/Barcelona payments"}
+  - {name: Netlify,     ats: greenhouse, slug: netlify,     tier: B, notes: "remote-first; ~2 openings"}
 
   # --- Ashby ---
   - {name: Andela,      ats: ashby, slug: andela,   tier: B}
@@ -33,10 +43,16 @@ companies:
   - {name: OpenAI,      ats: ashby, slug: openai,   tier: A}
   - {name: Notion,      ats: ashby, slug: notion,   tier: A}
   - {name: Supabase,    ats: ashby, slug: supabase, tier: B}
+  - {name: Sentry,      ats: ashby, slug: sentry,   tier: B, notes: "Toronto SWE roles"}
+  - {name: Resend,      ats: ashby, slug: resend,   tier: B, notes: "remote, Europe"}
+  - {name: PostHog,     ats: ashby, slug: posthog,  tier: B, notes: "remote-first; ~6 openings"}
+  - {name: Zapier,      ats: ashby, slug: zapier,   tier: B, notes: "remote-first; ~2 openings"}
+  - {name: Buffer,      ats: ashby, slug: buffer,   tier: B, notes: "remote-first; ~2 openings"}
 
   # --- Lever ---
   - {name: Spotify,     ats: lever, slug: spotify,  tier: A}
   - {name: Palantir,    ats: lever, slug: palantir, tier: A}
+  - {name: Toptal,      ats: lever, slug: toptal,   tier: B, notes: "'Anywhere' remote; ~10 openings"}
 
   # --- Banks / finance: platform-specific adapters (found by probing each careers site, 2026-11-07) ---
   - name: Morgan Stanley
