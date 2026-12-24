@@ -216,6 +216,22 @@ ways no regex sees, which is why alerts show the quote.
 - **Limits:** a first-ever run judges at most 50 of the baseline's ~160 jobs per day. Transient API failures are not counted
   (they are retried), so a flapping API could exceed the cap slightly. The Anthropic Console spend limit remains the real backstop.
 
+### D24. Adding sources: dry-run every candidate through `profile.yaml` first, and be honest about the yield
+- Before adding a company I probe its public board, then run its real postings through `evaluate` (no database, no
+  Telegram, no judge). 38 of ~60 candidate boards existed; ~1,900 open jobs, **11 passed (0.6%)**. Most of the loss is
+  the seniority gate (60-80% of a typical board) and the title gate; location rejects are a small share.
+- Consequence: more sources of the same kind raise the *stock* of matches a little (about 133 to about 144) and the daily
+  *flow* by a fraction of a job. The honest levers are the seniority policy (a profile decision, not a code one) and
+  sources that actually hire from Africa. So I kept the three African employers (Moniepoint, Jumia, Luno) although none
+  has a matching role today, and skipped the 24 boards with zero passes.
+- A slug that returns 200 is not proof it is the right company (`mercury`, `gemini`, `ramp`, `oyster` were other
+  businesses or US-only). Identity is checked by looking at locations and job URLs before adding.
+- Cost of the list: Greenhouse is fetched with `content=true`, so every cycle downloads every description (the existing
+  boards already total well over 100 MB per cycle; the new ones add about 12 MB). Lambda memory is fixed, not elastic; the
+  peak is set by the largest boards fetched at the same time (Anthropic, 11 MB), which none of the new ones exceed. The real
+  fix, if it is ever needed, is the bank approach: list without content, then fetch descriptions only for new jobs that pass
+  the free title/location checks (`hydrate_new`).
+
 ### D21. Be a polite client: per-source polling intervals (`min_interval_minutes`)
 - Banks do not need polling every 30 minutes, and Morgan Stanley's site (behind Cloudflare) started answering with an
   anti-bot page (HTTP 429, no `Retry-After`) after repeated test runs. Retrying harder is pointless and I will not try to
