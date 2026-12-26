@@ -5,7 +5,8 @@ roles you can't realistically get from Nigeria (senior, US-onsite, region-locked
 ranks the rest, and sends them to Telegram.
 
 Status: fetchers (Greenhouse, Lever, Ashby, plus Morgan Stanley / JPMorgan / Goldman Sachs / Barclays /
-Bloomberg adapters), store, filters, Telegram, scheduling. The LLM judge and feedback buttons come next.
+Bloomberg adapters), store, filters, LLM judge, Telegram with Applied / Not-for-me buttons (a tap is recorded at the
+next 30-minute cycle, see DESIGN D28), scheduling.
 **Why things are built the way they are: see [DESIGN.md](DESIGN.md). Learning the code: see
 [docs/STUDY_GUIDE.md](docs/STUDY_GUIDE.md) and try `jobagent explain <company> <title words>`.**
 

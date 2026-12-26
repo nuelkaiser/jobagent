@@ -271,6 +271,27 @@ ways no regex sees, which is why alerts show the quote.
 - A bug the tests caught while building this: a company with no earlier notifications was missing from the budget, so
   its first batch of alerts was never counted down. The budget is now a `defaultdict` that starts everyone at the limit.
 
+### D28. Applied / Not-for-me buttons: poll Telegram, no webhook
+- **Why:** the agent cannot know what you applied for or what you thought of a match (D27), and every precision figure
+  needs labels. Each alert carries two buttons under *Open posting*; each digest entry is numbered and gets its own pair
+  of buttons under the message. A tap replaces that job's buttons with "Applied — undo" or "Not for me — undo".
+- **How:** every cycle calls `getUpdates` (only `callback_query`), records the label on the job (`jobs.label`,
+  `labeled_at`), stores the next update id in `meta.tg_update_offset`, then redraws the message. Callback data is
+  `a|s|u:<row id>[:<digest number>]`, under Telegram's 64-byte cap; a job key is not, hence the SQLite row id.
+- **Why polling and not a webhook:** a webhook needs a public endpoint (API Gateway or a Function URL) and, because the
+  database lives in S3 with one writer (D20), a second writer racing the cycle. Polling adds no AWS parts and keeps the
+  single writer. **Cost: a tap is recorded at the next cycle, within 30 minutes**, so the button changes after a delay.
+  Telegram usually refuses the pop-up answer by then (the tap has expired); the redraw is a separate call and does not
+  depend on it.
+- **Safety:** only taps from the configured chat are accepted (anyone can message a bot). Recording is idempotent, the
+  offset is saved after the labels, so a crash re-reads and re-applies the same taps harmlessly. Two taps on one digest
+  message are applied to one running copy of its buttons, because Telegram keeps only the last edit. A failed read is
+  logged, never an alarm, and never stops the cycle.
+- **What it does not do yet:** the label changes no later decision. An applied or skipped job was already notified, so it
+  never returns, and it already counts in the company's weekly budget (D27). No per-company *application* cap exists:
+  the quoted big-tech rules are unverified. The labels are the data for that, for calibrating the score, and for the
+  application tracker (phase 2c).
+
 ### D26. What the agent looks for: both programmes and full-time entry roles
 - Decision (2026-12-24): internships/graduate programmes **and** full-time entry-level roles. The seniority gate already
   encodes it: early-career terms always pass; plain "Software Engineer" and level I/II pass (3.5 years fits); Senior, Staff,
