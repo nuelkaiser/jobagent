@@ -23,7 +23,7 @@ Parameters:
     Default: claude-haiku-5-5
   DigestMinScore:
     Type: Number
-    Default: "40"
+    Default: "55"
   AlertMinScore:
     Type: Number
     Default: "75"

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -325,6 +326,45 @@ def _dedupe(store: Store, rows: list, window_start: str) -> tuple[list, list]:
     return keep, dupes
 
 
+_UNLIMITED = 10**9
+
+
+def _weekly_budget(settings: Settings, store: Store, now: datetime) -> defaultdict[str, int]:
+    """Notifications each company may still send this week: the limit minus what was sent in the last 7 days.
+    A company that has sent nothing starts at the full limit (that is what the defaultdict is for); with the limit
+    off, everyone has an effectively unlimited allowance."""
+    limit = settings.company_max_per_week
+    if limit <= 0:
+        return defaultdict(lambda: _UNLIMITED)
+    week_start = (now.astimezone(timezone.utc) - timedelta(days=7)).isoformat(timespec="seconds")
+    budget: defaultdict[str, int] = defaultdict(lambda: limit)
+    for company, used in store.notified_counts_since(week_start).items():
+        budget[company] = max(0, limit - used)
+    return budget
+
+
+def _choose_for_digest(rows: list, per_company: int, budget: defaultdict[str, int], overall: int) -> list:
+    """Pick digest rows best-first, but one company at a time: the best job of every company, then the second best of
+    every company, and so on. So no single company can fill the digest, and the first lines show variety.
+    `per_company` and `overall` of 0 mean no limit; `budget` is each company's remaining weekly allowance."""
+    queues: dict[str, list] = {}
+    for row in rows:                       # rows arrive best-first, so each queue is too
+        queues.setdefault(row["company"], []).append(row)
+    chosen: list = []
+    depth = 0
+    while True:
+        progressed = False
+        for company, queue in queues.items():   # insertion order = order of each company's best job
+            allowed = min(per_company or _UNLIMITED, budget[company])
+            if depth < len(queue) and depth < allowed:
+                chosen.append(queue[depth])
+                progressed = True
+        if not progressed:
+            break
+        depth += 1
+    return chosen[:overall] if overall > 0 else chosen
+
+
 async def _send_alerts_and_digest(
     settings: Settings, store: Store, notifier: Notifier, report: CycleReport, now: datetime
 ) -> None:
@@ -337,9 +377,16 @@ async def _send_alerts_and_digest(
     if dupes:
         store.mark_notified([r["key"] for r in dupes], "duplicate")
 
+    # Big employers let you apply to only a few roles at a time, and one company can hold dozens of strong matches
+    # (87 of 94 messages in one week were Amazon). So each company gets a weekly budget of notifications, shared by
+    # instant alerts and the digest; what does not fit stays pending and is sent when the budget frees up.
+    budget = _weekly_budget(settings, store, now)
+
     alerts = [r for r in keep if is_alert(r, settings.alert_min_score)]
     alert_keys = {r["key"] for r in alerts}
     for row in alerts:
+        if budget[row["company"]] <= 0:
+            continue
         try:
             await notifier.send_text(format_alert(row), button_url=row["url"])
         except Exception as exc:  # noqa: BLE001
@@ -348,16 +395,16 @@ async def _send_alerts_and_digest(
             continue
         store.mark_notified([row["key"]], "alert")
         report.alerts_sent += 1
+        budget[row["company"]] -= 1
 
     today = now.date().isoformat()
     if now.hour >= settings.digest_hour_utc and store.get_meta("last_digest_date") != today:
-        rest = [r for r in keep if r["key"] not in alert_keys]   # best score first (Store.pending)
-        heading, total = "Daily digest", len(rest)
-        if 0 < settings.digest_max_items < total:
-            # A new source can bring dozens of matches at once. Send the best; the others stay un-notified and
-            # are picked up tomorrow, so nothing is lost and the message stays readable.
-            rest = rest[: settings.digest_max_items]
-            heading = f"Daily digest, best {len(rest)} of {total}, the rest follow tomorrow"
+        candidates = [r for r in keep if r["key"] not in alert_keys]   # best score first (Store.pending)
+        rest = _choose_for_digest(candidates, settings.company_max_per_digest, budget, settings.digest_max_items)
+        heading, total = "Daily digest", len(candidates)
+        if len(rest) < total:
+            # Held back by a company limit or the overall cap. They stay un-notified, so nothing is lost.
+            heading = f"Daily digest, best {len(rest)} of {total}, the rest follow later"
         try:
             if rest:
                 for chunk in format_digest(rest, heading):

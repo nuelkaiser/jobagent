@@ -252,6 +252,25 @@ ways no regex sees, which is why alerts show the quote.
   (default 25): the digest sends the best N by score and leaves the rest un-notified for the next day, so adding a source
   cannot bury the list and nothing is lost. Cost: a good new job can queue behind older ones with a higher score.
 
+### D27. One company must not fill the inbox: per-company limits and a higher bar (min score 55)
+- **What went wrong:** a new source (Amazon) arrived with 223 jobs, 115 passed the rules, and the best-first digest cap
+  (D25) was filled by it three days running: 87 of 94 messages in a week were one company. Raising the score bar alone
+  does not fix this (measured on what was actually sent: at min score 60 the digest would have been 12 items, all Amazon,
+  because the score ranks jobs, not companies). Also, big employers limit how many roles you may apply to at once, so
+  sending every opening of one company every day has no use.
+- **Rule:** each company gets a *weekly budget* of notifications (`COMPANY_MAX_PER_WEEK`, default 5, rolling 7 days,
+  instant alerts and digest items share it) and at most `DIGEST_MAX_PER_COMPANY` (default 3) per digest. The digest is
+  built round-robin (the best job of every company, then every company's second best...) so the top of the message always
+  shows variety. What does not fit stays un-notified and is sent when the budget frees up; nothing is dropped. 0 turns
+  a limit off. `DIGEST_MIN_SCORE` default raised 40 to 55 as a volume dial (user's choice).
+- **Honest limits:** this counts notifications, not applications; I cannot know what you applied for, and the 5 a week is
+  the user's rough estimate, not a published rule. Quoted per-company application rules (for example "3 jobs per 30 days"
+  at Google, "10 active" at Amazon) came from an unverified summary and are not encoded; they would be per-company
+  overrides once verified. The real fix is Applied / Not-for-me buttons (next step): applied jobs count against the
+  hiring-season allowance, and skipped jobs never come back.
+- A bug the tests caught while building this: a company with no earlier notifications was missing from the budget, so
+  its first batch of alerts was never counted down. The budget is now a `defaultdict` that starts everyone at the limit.
+
 ### D26. What the agent looks for: both programmes and full-time entry roles
 - Decision (2026-12-24): internships/graduate programmes **and** full-time entry-level roles. The seniority gate already
   encodes it: early-career terms always pass; plain "Software Engineer" and level I/II pass (3.5 years fits); Senior, Staff,

@@ -192,6 +192,16 @@ class Store:
             (fingerprint, since),
         ).fetchone() is not None
 
+    def notified_counts_since(self, since: str) -> dict[str, int]:
+        """How many times each company has been sent to you (instant alerts + digest items) since `since`.
+        Baseline and silently-suppressed duplicates do not count: you were not actually told about those."""
+        rows = self.db.execute(
+            """SELECT company, COUNT(*) AS n FROM jobs
+               WHERE notified_at >= ? AND notify_kind IN ('alert', 'digest') GROUP BY company""",
+            (since,),
+        ).fetchall()
+        return {r["company"]: r["n"] for r in rows}
+
     def mark_notified(self, keys: list[str], kind: str) -> None:
         ts = now_iso()
         with self.db:

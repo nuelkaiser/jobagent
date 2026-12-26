@@ -52,6 +52,8 @@ class Settings:
     store_rejected_descriptions: bool = True   # false on Lambda: keeps the S3-synced database small
     duplicate_window_days: int = 90   # a role you were told about this recently is a duplicate; older = a new opening
     digest_max_items: int = 25   # the daily digest carries the best N; the rest wait for tomorrow (0 = no cap)
+    company_max_per_digest: int = 3   # at most N jobs from one company in a digest (0 = no limit)
+    company_max_per_week: int = 5   # at most N notifications (alerts + digest) per company in 7 days (0 = no limit)
 
     @property
     def telegram_configured(self) -> bool:
@@ -77,7 +79,7 @@ def load_settings(env_file: str | Path | None = ".env", environ: Mapping[str, st
         telegram_chat_id=get("TELEGRAM_CHAT_ID", "").strip(),
         db_path=Path(get("DB_PATH", "data/jobagent.db")),
         alert_min_score=int(get("ALERT_MIN_SCORE", "75")),
-        digest_min_score=int(get("DIGEST_MIN_SCORE", "40")),
+        digest_min_score=int(get("DIGEST_MIN_SCORE", "55")),
         digest_hour_utc=int(get("DIGEST_HOUR_UTC", "7")),
         baseline_digest_size=int(get("BASELINE_DIGEST_SIZE", "30")),
         fetch_concurrency=int(get("FETCH_CONCURRENCY", "8")),
@@ -89,6 +91,8 @@ def load_settings(env_file: str | Path | None = ".env", environ: Mapping[str, st
         store_rejected_descriptions=get("STORE_REJECTED_DESCRIPTIONS", "true").strip().lower() != "false",
         duplicate_window_days=int(get("DUPLICATE_WINDOW_DAYS", "90")),
         digest_max_items=int(get("DIGEST_MAX_ITEMS", "25")),
+        company_max_per_digest=int(get("DIGEST_MAX_PER_COMPANY", "3")),
+        company_max_per_week=int(get("COMPANY_MAX_PER_WEEK", "5")),
     )
 
 

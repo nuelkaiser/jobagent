@@ -27,7 +27,8 @@ class FakeNotifier:
 @pytest.fixture
 def settings(tmp_path):
     return Settings("", "", tmp_path / "db.sqlite", alert_min_score=75, digest_min_score=55,
-                    digest_hour_utc=7, baseline_digest_size=30, fetch_concurrency=4)
+                    digest_hour_utc=7, baseline_digest_size=30, fetch_concurrency=4,
+                    company_max_per_digest=0, company_max_per_week=0)
 
 
 ENTRY = CompanyEntry(name="Acme", ats="greenhouse", slug="acme")
@@ -200,6 +201,80 @@ def test_digest_below_the_cap_is_unchanged_and_zero_means_no_cap(settings, profi
         n.sent.clear()
         run(s, profile, store, n, jobs, now=NOON)
         assert len(n.sent) == 1 and "best" not in n.sent[0] and store.pending(0) == []
+
+
+STACK = "React TypeScript JavaScript Node.js"
+
+
+def _jobs(company, count, prefix):
+    return [make_job(title=f"Software Engineer {prefix}{i}", external_id=f"{prefix}{i}", company=company, description=STACK)
+            for i in range(count)]
+
+
+def _order(message):
+    """Company names in the order the digest lists them."""
+    import re
+    return re.findall(r"\n(Alpha|Beta|Gamma) — ", message)
+
+
+def test_digest_gives_every_company_a_turn_and_caps_each_one(settings, profile):
+    """One company with many strong matches must not fill the whole digest (87 of 94 messages were Amazon)."""
+    s = dataclasses.replace(settings, company_max_per_digest=3)
+    store, n = Store(":memory:"), FakeNotifier()
+    run(s, profile, store, n, [], now=EARLY)
+    jobs = _jobs("Alpha", 5, "a") + _jobs("Beta", 2, "b") + _jobs("Gamma", 1, "g")
+    n.sent.clear()
+    run(s, profile, store, n, jobs, now=NOON)
+    order = _order(n.sent[0])
+    assert order.count("Alpha") == 3 and order.count("Beta") == 2 and order.count("Gamma") == 1
+    assert set(order[:3]) == {"Alpha", "Beta", "Gamma"}          # round-robin: the best of each company comes first
+    assert "best 6 of 8" in n.sent[0]
+    assert len(store.pending(0)) == 2                              # Alpha's other two wait, they are not lost
+    n.sent.clear()
+    run(s, profile, store, n, jobs, now=NOON + timedelta(days=1))
+    assert _order(n.sent[0]) == ["Alpha", "Alpha"] and store.pending(0) == []
+
+
+def test_a_company_has_a_weekly_budget_and_it_frees_up_after_seven_days(settings, profile):
+    s = dataclasses.replace(settings, company_max_per_digest=3, company_max_per_week=5)
+    store, n = Store(":memory:"), FakeNotifier()
+    run(s, profile, store, n, [], now=EARLY)
+    jobs = _jobs("Alpha", 8, "a")
+    n.sent.clear()
+    run(s, profile, store, n, jobs, now=NOON)
+    assert _order(n.sent[0]).count("Alpha") == 3
+    run(s, profile, store, n, jobs, now=NOON + timedelta(days=1))
+    assert _order(n.sent[1]).count("Alpha") == 2                   # 3 + 2 = this week's 5
+    sent_so_far = len(n.sent)
+    run(s, profile, store, n, jobs, now=NOON + timedelta(days=2))
+    assert len(n.sent) == sent_so_far and len(store.pending(0)) == 3   # budget used up: held back, still pending
+
+    day4 = NOON + timedelta(days=3)                                  # more than seven days after the first notifications
+    old = (day4 - timedelta(days=8)).isoformat(timespec="seconds")
+    store.db.execute("UPDATE jobs SET notified_at = ? WHERE notified_at IS NOT NULL", (old,))
+    run(s, profile, store, n, jobs, now=day4)
+    assert _order(n.sent[-1]).count("Alpha") == 3 and store.pending(0) == []
+
+
+def test_instant_alerts_use_the_same_weekly_budget(settings, profile):
+    s = dataclasses.replace(settings, company_max_per_week=2)
+    store, n = Store(":memory:"), FakeNotifier()
+    run(s, profile, store, n, [], now=EARLY)
+    jobs = [make_job(title=f"Frontend Engineer {x}", external_id=x, company="Alpha", **STRONG) for x in "ABCD"]
+    r = run(s, profile, store, n, jobs, now=EARLY)
+    assert r.alerts_sent == 2 and len(store.pending(0)) == 2
+    sent = len(n.sent)
+    run(s, profile, store, n, jobs, now=NOON)                         # the digest cannot spend a budget that is already gone
+    assert len(n.sent) == sent and len(store.pending(0)) == 2
+
+
+def test_zero_switches_the_company_limits_off(settings, profile):
+    s = dataclasses.replace(settings, company_max_per_digest=0, company_max_per_week=0)
+    store, n = Store(":memory:"), FakeNotifier()
+    run(s, profile, store, n, [], now=EARLY)
+    n.sent.clear()
+    run(s, profile, store, n, _jobs("Alpha", 9, "a"), now=NOON)
+    assert _order(n.sent[0]).count("Alpha") == 9 and "best" not in n.sent[0]
 
 
 def test_vanished_jobs_are_closed_and_empty_fetch_is_ignored(settings, profile):
