@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     judge_model    TEXT,
     judged_at      TEXT,
     workplace_type TEXT NOT NULL DEFAULT '',   -- kept so the rules can be re-run offline on stored jobs
-    extra_json     TEXT NOT NULL DEFAULT '{}'
+    extra_json     TEXT NOT NULL DEFAULT '{}',
+    label          TEXT,                   -- what you told the bot: applied | skipped (NULL = nothing)
+    labeled_at     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_fp ON jobs(fingerprint);
 CREATE INDEX IF NOT EXISTS idx_jobs_pending ON jobs(status, notified_at, closed_at);
@@ -76,6 +78,7 @@ class Store:
         for col in (
             "judge_json TEXT", "judge_model TEXT", "judged_at TEXT",
             "workplace_type TEXT NOT NULL DEFAULT ''", "extra_json TEXT NOT NULL DEFAULT '{}'",
+            "label TEXT", "labeled_at TEXT",
         ):
             if col.split()[0] not in have:
                 self.db.execute(f"ALTER TABLE jobs ADD COLUMN {col}")
@@ -142,9 +145,10 @@ class Store:
         return len(gone)
 
     def pending(self, min_score: int = 0) -> list[sqlite3.Row]:
-        """Matched, still-open, not yet notified, best first."""
+        """Matched, still-open, not yet notified, best first. `id` is the row number: short enough for a Telegram
+        button (callback data is capped at 64 bytes, a job key is not)."""
         return self.db.execute(
-            """SELECT * FROM jobs
+            """SELECT rowid AS id, * FROM jobs
                WHERE status = 'matched' AND notified_at IS NULL AND closed_at IS NULL AND score >= ?
                ORDER BY score DESC, first_seen_at DESC""",
             (min_score,),
@@ -208,6 +212,23 @@ class Store:
             self.db.executemany(
                 "UPDATE jobs SET notified_at = ?, notify_kind = ? WHERE key = ?", [(ts, kind, k) for k in keys]
             )
+
+    LABELS = ("applied", "skipped")
+
+    def set_label(self, job_id: int, label: str | None) -> sqlite3.Row | None:
+        """Record what you did with a job (None undoes it). Returns the job, or None when the id is unknown.
+        Setting the same label twice is harmless, so a tap that is processed twice changes nothing."""
+        if label is not None and label not in self.LABELS:
+            raise ValueError(f"unknown label {label!r}")
+        job = self.db.execute("SELECT rowid AS id, * FROM jobs WHERE rowid = ?", (job_id,)).fetchone()
+        if job is None:
+            return None
+        with self.db:
+            self.db.execute(
+                "UPDATE jobs SET label = ?, labeled_at = ? WHERE rowid = ?",
+                (label, now_iso() if label else None, job_id),
+            )
+        return job
 
     def count_board(self, source: str, board: str) -> int:
         return self.db.execute(
