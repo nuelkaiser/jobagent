@@ -13,7 +13,12 @@ summary: >
   competitive-programming background on the CV. Targets frontend, full-stack and
   product-engineering roles on a JS/TS stack, plus internships and graduate
   programmes. Not targeting backend-only or other-language generalist roles
-  (Java/Python/Go/etc.). Must be hireable from Nigeria: remote
+  (Java/Python/Go/etc.). Has also built and runs a serverless job-alert agent
+  in Python 3.12 on AWS (Lambda, EventBridge, S3, SSM, deployed with SAM and
+  CloudFormation) with SQLite, async HTTP clients, an LLM-as-judge step and a
+  226-test suite, so a full-stack or product-engineering role whose backend
+  uses Python or AWS is a fair fit; it does not make a backend-only role one.
+  Must be hireable from Nigeria: remote
   that includes Nigeria/Africa/worldwide, or relocation with visa sponsorship
   to the UK, Canada, Singapore, Germany or the Netherlands. US onsite is out.
 
