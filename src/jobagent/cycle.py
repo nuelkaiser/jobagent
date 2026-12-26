@@ -6,6 +6,7 @@ import json
 import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -14,7 +15,7 @@ from .config import Profile, Settings
 from .filters import EARLY_CAREER_ALERT_BUCKETS, evaluate, passes_precheck
 from .judge import Judge, JudgeError, is_fatal_api_error
 from .models import CompanyEntry, Job
-from .notify import Notifier, format_alert, format_digest
+from .notify import Notifier, digest_chunks, format_alert
 from .sources import FETCHERS, HYDRATORS
 from .store import Store
 
@@ -37,6 +38,8 @@ class CycleReport:
     judge_failed: int = 0
     judge_fatal: str = ""
     judge_capped: bool = False   # today's JUDGE_MAX_PER_DAY is used up and jobs are still waiting for a verdict
+    taps: int = 0                # Applied / Not-for-me button presses recorded this cycle
+    feedback_error: str = ""     # why reading the taps failed; logged, never an alarm (the taps wait for next cycle)
     failures: list[tuple[str, str]] = field(default_factory=list)
     notify_errors: list[str] = field(default_factory=list)
 
@@ -257,13 +260,21 @@ async def run_cycle(
     *,
     judge: Judge | None = None,
     now: datetime | None = None,
+    sync_taps: Callable[[Store], Awaitable[int]] | None = None,
 ) -> CycleReport:
     now = now or datetime.now(timezone.utc)
     report = CycleReport()
     baseline = store.get_meta("baseline_done") is None
     report.baseline = baseline
 
-    # 1) fetch + ingest, 2) judge what the rules let through, 3) notify
+    # 0) record the Applied / Not-for-me taps since last time, 1) fetch + ingest, 2) judge what the rules let through,
+    # 3) notify. A failure reading taps is noted and the cycle carries on: the taps are still waiting at Telegram.
+    if sync_taps is not None:
+        try:
+            report.taps = await sync_taps(store)
+        except Exception as exc:  # noqa: BLE001
+            report.feedback_error = _describe(exc)
+            log.warning("could not read button taps: %s", report.feedback_error)
     await ingest(settings, profile, companies, store, client, report)
     if judge is not None:
         await judge_pending(settings, store, judge, notifier, report, now)
@@ -284,8 +295,8 @@ async def _send_baseline(
     top = [r for r in dedup if r["score"] >= settings.digest_min_score][: settings.baseline_digest_size]
     try:
         if top:
-            for chunk in format_digest(top, "Open roles right now (initial scan)"):
-                await notifier.send_text(chunk)
+            for text, jobs in digest_chunks(top, "Open roles right now (initial scan)"):
+                await notifier.send_text(text, jobs=jobs)
             report.digest_sent += 1
         else:
             await notifier.send_text("Initial scan finished: no open roles match yet. I'll alert you on new ones.")
@@ -388,7 +399,7 @@ async def _send_alerts_and_digest(
         if budget[row["company"]] <= 0:
             continue
         try:
-            await notifier.send_text(format_alert(row), button_url=row["url"])
+            await notifier.send_text(format_alert(row), button_url=row["url"], jobs=[("", row["id"])])
         except Exception as exc:  # noqa: BLE001
             report.notify_errors.append(str(exc))
             log.error("alert failed for %s: %s", row["key"], exc)
@@ -407,8 +418,8 @@ async def _send_alerts_and_digest(
             heading = f"Daily digest, best {len(rest)} of {total}, the rest follow later"
         try:
             if rest:
-                for chunk in format_digest(rest, heading):
-                    await notifier.send_text(chunk)
+                for text, jobs in digest_chunks(rest, heading):
+                    await notifier.send_text(text, jobs=jobs)
                 store.mark_notified([r["key"] for r in rest], "digest")
                 report.digest_sent += 1
             store.set_meta("last_digest_date", today)

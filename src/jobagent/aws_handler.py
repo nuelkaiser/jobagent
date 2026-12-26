@@ -130,6 +130,7 @@ def run_lambda(event: dict, *, s3: Any, ssm: Any, environ: dict[str, str] | None
         "judged": report.judged, "judge_blocked": report.judge_blocked, "judge_failed": report.judge_failed,
         "alerts": report.alerts_sent, "digests": report.digest_sent, "baseline": report.baseline,
         "source_failures": len(report.failures), "notify_errors": len(report.notify_errors),
+        "taps": report.taps, "feedback_error": report.feedback_error,
     }
     log.info("cycle summary %s", json.dumps(summary))
     if report.notify_errors:

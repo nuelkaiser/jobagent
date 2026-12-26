@@ -16,12 +16,14 @@ from conftest import make_job
 class FakeNotifier:
     def __init__(self, fail=False):
         self.sent: list[str] = []
+        self.jobs: list = []        # the (number, job id) buttons each message carried
         self.fail = fail
 
-    async def send_text(self, text, *, button_url=None):
+    async def send_text(self, text, *, button_url=None, jobs=None):
         if self.fail:
             raise RuntimeError("telegram down")
         self.sent.append(text)
+        self.jobs.append(jobs)
 
 
 @pytest.fixture
@@ -35,14 +37,14 @@ ENTRY = CompanyEntry(name="Acme", ats="greenhouse", slug="acme")
 STRONG = dict(description="React TypeScript Next.js frontend. We offer visa sponsorship.")
 
 
-def run(settings, profile, store, notifier, jobs_by_cycle, now=None):
+def run(settings, profile, store, notifier, jobs_by_cycle, now=None, **kw):
     """Run one cycle with fetch_all stubbed to return `jobs_by_cycle` (or an Exception)."""
     async def fake_fetch_all(client, companies, concurrency):
         return [(ENTRY, jobs_by_cycle)]
     orig = cycle.fetch_all
     cycle.fetch_all = fake_fetch_all
     try:
-        return asyncio.run(cycle.run_cycle(settings, profile, [ENTRY], store, notifier, client=None, now=now))
+        return asyncio.run(cycle.run_cycle(settings, profile, [ENTRY], store, notifier, client=None, now=now, **kw))
     finally:
         cycle.fetch_all = orig
 
@@ -298,3 +300,50 @@ def test_source_failure_alerts_after_three_cycles(settings, profile):
     n.sent.clear()
     run(settings, profile, store, n, RuntimeError("boom"), now=EARLY)
     assert n.sent == []                                  # only alerted once
+
+
+# ---- Applied / Not-for-me buttons ---------------------------------------------------------------------------------
+
+def test_an_instant_alert_carries_the_buttons_for_its_job(settings, profile):
+    store, n = Store(":memory:"), FakeNotifier()
+    run(settings, profile, store, n, [], now=EARLY)                                  # baseline first
+    n.sent.clear(), n.jobs.clear()
+    job = make_job(title="Frontend Engineer", external_id="9", **STRONG)
+    run(settings, profile, store, n, [job], now=EARLY)
+    [(tag, job_id)] = n.jobs[0]
+    assert tag == "" and store.db.execute("SELECT key FROM jobs WHERE rowid = ?", (job_id,)).fetchone()["key"] == job.key
+
+
+def test_the_digest_carries_numbered_buttons_for_each_job(settings, profile):
+    store, n = Store(":memory:"), FakeNotifier()
+    run(settings, profile, store, n, [], now=EARLY)
+    n.sent.clear(), n.jobs.clear()
+    jobs = [make_job(title=f"Frontend Engineer {t}", external_id=t, company=f"Co{t}", description="React TypeScript")
+            for t in "ABC"]
+    run(settings, profile, store, n, jobs, now=EARLY)                                # stored; below the alert bar
+    n.sent.clear(), n.jobs.clear()
+    run(settings, profile, store, n, jobs, now=NOON)
+    digest_jobs = [j for batch in n.jobs for j in (batch or [])]
+    assert [tag for tag, _ in digest_jobs] == ["1", "2", "3"]
+
+
+def test_taps_are_read_every_cycle_and_counted(settings, profile):
+    store, n, calls = Store(":memory:"), FakeNotifier(), []
+
+    async def sync_taps(s):
+        calls.append(s)
+        return 2
+
+    report = run(settings, profile, store, n, [], now=EARLY, sync_taps=sync_taps)
+    assert calls == [store] and report.taps == 2
+
+
+def test_a_failure_reading_taps_does_not_stop_the_cycle_or_raise_the_alarm(settings, profile):
+    store, n = Store(":memory:"), FakeNotifier()
+
+    async def sync_taps(s):
+        raise RuntimeError("Telegram getUpdates failed: HTTP 409")
+
+    job = make_job(title="Frontend Engineer", external_id="1", **STRONG)
+    report = run(settings, profile, store, n, [job], now=EARLY, sync_taps=sync_taps)
+    assert "409" in report.feedback_error and report.notify_errors == [] and n.sent       # the cycle still notified

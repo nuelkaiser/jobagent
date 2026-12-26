@@ -188,7 +188,7 @@ class FakeNotifier:
     def __init__(self):
         self.sent = []
 
-    async def send_text(self, text, *, button_url=None):
+    async def send_text(self, text, *, button_url=None, jobs=None):
         self.sent.append(text)
 
 
