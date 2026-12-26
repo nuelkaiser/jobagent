@@ -23,8 +23,29 @@ _BUCKET_LABEL = {
 }
 
 
+JobTag = tuple[str, int]   # (number shown next to the job in a digest, or "" for a single alert; the job's row id)
+
+
 class Notifier(Protocol):
-    async def send_text(self, text: str, *, button_url: str | None = None) -> None: ...
+    async def send_text(self, text: str, *, button_url: str | None = None, jobs: list[JobTag] | None = None) -> None: ...
+
+
+def _button_row(job_id: int, tag: str) -> list[dict]:
+    """Applied / Not for me for one job. The callback data is what Telegram sends back when it is tapped:
+    action, row id, and (in a digest) the entry number so the row can be redrawn later. Well under 64 bytes."""
+    suffix, shown = (f":{tag}", f" {tag}") if tag else ("", "")
+    return [
+        {"text": f"✅ Applied{shown}", "callback_data": f"a:{job_id}{suffix}"},
+        {"text": f"🙅 Not for me{shown}", "callback_data": f"s:{job_id}{suffix}"},
+    ]
+
+
+def build_keyboard(button_url: str | None, jobs: list[JobTag]) -> list[list[dict]]:
+    rows: list[list[dict]] = []
+    if button_url:
+        rows.append([{"text": "Open posting", "url": button_url}])
+    rows.extend(_button_row(job_id, tag) for tag, job_id in jobs)
+    return rows
 
 
 _ELIGIBILITY_LABEL = {
@@ -80,32 +101,40 @@ def format_alert(row: sqlite3.Row) -> str:
     return "\n".join(lines)
 
 
-def format_digest(rows: list[sqlite3.Row], heading: str) -> list[str]:
-    """One or more messages (split to stay under Telegram's limit)."""
+def digest_chunks(rows: list[sqlite3.Row], heading: str) -> list[tuple[str, list[JobTag]]]:
+    """One or more messages (split to stay under Telegram's limit), each with the numbered jobs it contains.
+    Entries are numbered across the whole digest, so the buttons under a message match the numbers in its text."""
     e = html.escape
-    chunks: list[str] = []
-    current = f"<b>{e(heading)}</b> ({len(rows)})\n"
-    for row in rows:
+    chunks: list[tuple[str, list[JobTag]]] = []
+    current, tags = f"<b>{e(heading)}</b> ({len(rows)})\n", []
+    for n, row in enumerate(rows, start=1):
         flags = _flags(row)
         j = _judgement(row)
         entry = (
-            f"\n<a href=\"{e(row['url'], quote=True)}\">{e(row['title'])}</a>\n"
+            f"\n{n}. <a href=\"{e(row['url'], quote=True)}\">{e(row['title'])}</a>\n"
             f"{e(row['company'])} — {e(row['location_raw'] or 'n/a')} · {row['score']}"
             + (f"\n{flags}" if flags else "")
             + (f"\n{_ELIGIBILITY_LABEL.get(j['effective_eligibility'], '')}" if j else "")
             + "\n"
         )
         if len(current) + len(entry) > TG_LIMIT:
-            chunks.append(current)
-            current = ""
+            chunks.append((current, tags))
+            current, tags = "", []
         current += entry
+        if "id" in row.keys():
+            tags.append((str(n), row["id"]))
     if current.strip():
-        chunks.append(current)
+        chunks.append((current, tags))
     return chunks
 
 
+def format_digest(rows: list[sqlite3.Row], heading: str) -> list[str]:
+    """The digest messages without their buttons."""
+    return [text for text, _ in digest_chunks(rows, heading)]
+
+
 class ConsoleNotifier:
-    async def send_text(self, text: str, *, button_url: str | None = None) -> None:
+    async def send_text(self, text: str, *, button_url: str | None = None, jobs: list[JobTag] | None = None) -> None:
         plain = html.unescape(text).replace("<b>", "").replace("</b>", "")
         print("-" * 60)
         print(plain)
@@ -119,15 +148,15 @@ class TelegramNotifier:
         self._chat_id = chat_id
         self._client = client
 
-    async def send_text(self, text: str, *, button_url: str | None = None) -> None:
+    async def send_text(self, text: str, *, button_url: str | None = None, jobs: list[JobTag] | None = None) -> None:
         payload: dict = {
             "chat_id": self._chat_id,
             "text": text,
             "parse_mode": "HTML",
             "disable_web_page_preview": True,
         }
-        if button_url:
-            payload["reply_markup"] = {"inline_keyboard": [[{"text": "Open posting", "url": button_url}]]}
+        if keyboard := build_keyboard(button_url, jobs or []):
+            payload["reply_markup"] = {"inline_keyboard": keyboard}
         failure: RuntimeError | None = None
         try:
             # Retries timeouts/connection errors/429/5xx: a flaky link to Telegram should not delay an alert by a whole cycle.
