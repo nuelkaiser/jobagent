@@ -30,7 +30,7 @@ class Notifier(Protocol):
     async def send_text(self, text: str, *, button_url: str | None = None, jobs: list[JobTag] | None = None) -> None: ...
 
 
-def _button_row(job_id: int, tag: str) -> list[dict]:
+def button_row(job_id: int, tag: str) -> list[dict]:
     """Applied / Not for me for one job. The callback data is what Telegram sends back when it is tapped:
     action, row id, and (in a digest) the entry number so the row can be redrawn later. Well under 64 bytes."""
     suffix, shown = (f":{tag}", f" {tag}") if tag else ("", "")
@@ -44,7 +44,7 @@ def build_keyboard(button_url: str | None, jobs: list[JobTag]) -> list[list[dict
     rows: list[list[dict]] = []
     if button_url:
         rows.append([{"text": "Open posting", "url": button_url}])
-    rows.extend(_button_row(job_id, tag) for tag, job_id in jobs)
+    rows.extend(button_row(job_id, tag) for tag, job_id in jobs)
     return rows
 
 
@@ -142,9 +142,29 @@ class ConsoleNotifier:
             print(f"→ {button_url}")
 
 
+async def telegram_call(client: httpx.AsyncClient, token: str, method: str, payload: dict) -> dict:
+    """Call one Telegram Bot API method and return its JSON. Raises on any failure, with an error that never contains
+    the bot token (it is part of the request URL, and httpx's own messages quote the URL)."""
+    url = f"https://api.telegram.org/bot{token}/{method}"
+    failure: RuntimeError | None = None
+    try:
+        # Retries timeouts/connection errors/429/5xx: a flaky link to Telegram should not delay an alert by a whole cycle.
+        resp = await request(client, "POST", url, json=payload, tries=3)
+    except httpx.HTTPStatusError as exc:
+        # Build the replacement error here but raise it AFTER this block: raising inside would keep the original
+        # (and its URL) attached as __context__.
+        failure = RuntimeError(f"Telegram {method} failed: HTTP {exc.response.status_code} {exc.response.text[:200]}")
+    if failure is not None:
+        raise failure
+    data = resp.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"Telegram {method} failed: {resp.text[:200]}")
+    return data
+
+
 class TelegramNotifier:
     def __init__(self, token: str, chat_id: str, client: httpx.AsyncClient):
-        self._url = f"https://api.telegram.org/bot{token}/sendMessage"
+        self._token = token
         self._chat_id = chat_id
         self._client = client
 
@@ -157,18 +177,7 @@ class TelegramNotifier:
         }
         if keyboard := build_keyboard(button_url, jobs or []):
             payload["reply_markup"] = {"inline_keyboard": keyboard}
-        failure: RuntimeError | None = None
-        try:
-            # Retries timeouts/connection errors/429/5xx: a flaky link to Telegram should not delay an alert by a whole cycle.
-            resp = await request(self._client, "POST", self._url, json=payload, tries=3)
-        except httpx.HTTPStatusError as exc:
-            # httpx's own message contains the full URL, and the URL contains the bot token. Build the replacement error
-            # here but raise it AFTER this block: raising inside would keep the original attached as __context__.
-            failure = RuntimeError(f"Telegram sendMessage failed: HTTP {exc.response.status_code} {exc.response.text[:200]}")
-        if failure is not None:
-            raise failure
-        if not resp.json().get("ok"):
-            raise RuntimeError(f"Telegram sendMessage failed: {resp.text[:200]}")
+        await telegram_call(self._client, self._token, "sendMessage", payload)
 
 
 async def telegram_chat_id(token: str, client: httpx.AsyncClient) -> list[tuple[str, str]]:
