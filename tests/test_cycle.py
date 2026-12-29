@@ -249,7 +249,8 @@ def test_a_company_has_a_weekly_budget_and_it_frees_up_after_seven_days(settings
     assert _order(n.sent[1]).count("Alpha") == 2                   # 3 + 2 = this week's 5
     sent_so_far = len(n.sent)
     run(s, profile, store, n, jobs, now=NOON + timedelta(days=2))
-    assert len(n.sent) == sent_so_far and len(store.pending(0)) == 3   # budget used up: held back, still pending
+    # budget used up: the only message is the "held back" line, and the 3 jobs are still pending
+    assert len(n.sent) == sent_so_far + 1 and "held back" in n.sent[-1] and len(store.pending(0)) == 3
 
     day4 = NOON + timedelta(days=3)                                  # more than seven days after the first notifications
     old = (day4 - timedelta(days=8)).isoformat(timespec="seconds")
@@ -267,7 +268,7 @@ def test_instant_alerts_use_the_same_weekly_budget(settings, profile):
     assert r.alerts_sent == 2 and len(store.pending(0)) == 2
     sent = len(n.sent)
     run(s, profile, store, n, jobs, now=NOON)                         # the digest cannot spend a budget that is already gone
-    assert len(n.sent) == sent and len(store.pending(0)) == 2
+    assert len(n.sent) == sent + 1 and "held back" in n.sent[-1] and len(store.pending(0)) == 2   # only the note goes out
 
 
 def test_zero_switches_the_company_limits_off(settings, profile):
@@ -347,3 +348,49 @@ def test_a_failure_reading_taps_does_not_stop_the_cycle_or_raise_the_alarm(setti
     job = make_job(title="Frontend Engineer", external_id="1", **STRONG)
     report = run(settings, profile, store, n, [job], now=EARLY, sync_taps=sync_taps)
     assert "409" in report.feedback_error and report.notify_errors == [] and n.sent       # the cycle still notified
+
+
+# ---- a quiet day still says so -------------------------------------------------------------------------------------
+
+def test_an_empty_digest_day_sends_one_line_saying_nothing_matched(settings, profile):
+    store, n = Store(":memory:"), FakeNotifier()
+    run(settings, profile, store, n, [], now=EARLY)                      # baseline
+    n.sent.clear()
+    run(settings, profile, store, n, [], now=NOON)
+    assert len(n.sent) == 1 and "No new matches today" in n.sent[0]
+    run(settings, profile, store, n, [], now=NOON + timedelta(minutes=30))
+    assert len(n.sent) == 1                                              # once a day, not every cycle
+
+
+def test_the_quiet_day_line_mentions_what_is_waiting_below_the_bar(settings, profile):
+    store, n = Store(":memory:"), FakeNotifier()
+    run(settings, profile, store, n, [], now=EARLY)
+    weak = make_job(title="Software Engineer", external_id="w1", description="")      # rule score 40, under 55
+    run(settings, profile, store, n, [weak], now=EARLY)
+    n.sent.clear()
+    run(settings, profile, store, n, [weak], now=NOON)
+    assert "1 role" in n.sent[0] and "best score 40" in n.sent[0]
+
+
+def test_a_day_when_company_limits_held_everything_back_says_so(settings, profile):
+    limited = dataclasses.replace(settings, company_max_per_week=1)
+    store, n = Store(":memory:"), FakeNotifier()
+    run(limited, profile, store, n, [], now=EARLY)
+    jobs = [make_job(title=f"Frontend Engineer {t}", external_id=t, description="React TypeScript") for t in "AB"]
+    run(limited, profile, store, n, jobs, now=EARLY)
+    n.sent.clear()
+    run(limited, profile, store, n, jobs, now=NOON)                      # budget 1: one goes out, one is held back
+    assert len(n.sent) == 1 and "best 1 of 2" in n.sent[0]
+    n.sent.clear()
+    run(limited, profile, store, n, jobs, now=NOON + timedelta(days=1))  # budget used up: nothing can go out
+    assert len(n.sent) == 1 and "held back" in n.sent[0] and "1 match" in n.sent[0]
+
+
+def test_a_failed_quiet_day_line_is_retried_next_cycle(settings, profile):
+    store, ok = Store(":memory:"), FakeNotifier()
+    run(settings, profile, store, ok, [], now=EARLY)
+    ok.sent.clear()
+    report = run(settings, profile, store, FakeNotifier(fail=True), [], now=NOON)
+    assert report.notify_errors
+    run(settings, profile, store, ok, [], now=NOON + timedelta(minutes=30))
+    assert len(ok.sent) == 1 and "No new matches today" in ok.sent[0]

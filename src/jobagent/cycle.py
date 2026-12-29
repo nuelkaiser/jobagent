@@ -376,6 +376,24 @@ def _choose_for_digest(rows: list, per_company: int, budget: defaultdict[str, in
     return chosen[:overall] if overall > 0 else chosen
 
 
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _quiet_day_note(store: Store, waiting: int) -> str:
+    """The digest message on a day with nothing to send. Without it a quiet day looks the same as a broken agent.
+    `waiting` is how many good matches the company limits are holding back."""
+    if waiting:
+        return (f"<b>Daily digest</b>\nNothing sent today: {_plural(waiting, 'match', 'matches')} held back by company "
+                "limits. They follow when a company's weekly budget frees up.")
+    below = store.pending(0)
+    if not below:
+        return "<b>Daily digest</b>\nNo new matches today."
+    best = max(r["score"] for r in below)
+    return (f"<b>Daily digest</b>\nNo new matches today. {_plural(len(below), 'role is', 'roles are')} waiting below "
+            f"the score bar (best score {best}).")
+
+
 async def _send_alerts_and_digest(
     settings: Settings, store: Store, notifier: Notifier, report: CycleReport, now: datetime
 ) -> None:
@@ -395,8 +413,10 @@ async def _send_alerts_and_digest(
 
     alerts = [r for r in keep if is_alert(r, settings.alert_min_score)]
     alert_keys = {r["key"] for r in alerts}
+    held_back_alerts = 0
     for row in alerts:
         if budget[row["company"]] <= 0:
+            held_back_alerts += 1
             continue
         try:
             await notifier.send_text(format_alert(row), button_url=row["url"], jobs=[("", row["id"])])
@@ -422,6 +442,8 @@ async def _send_alerts_and_digest(
                     await notifier.send_text(text, jobs=jobs)
                 store.mark_notified([r["key"] for r in rest], "digest")
                 report.digest_sent += 1
+            else:
+                await notifier.send_text(_quiet_day_note(store, waiting=len(candidates) + held_back_alerts))
             store.set_meta("last_digest_date", today)
         except Exception as exc:  # noqa: BLE001
             report.notify_errors.append(str(exc))
