@@ -4,7 +4,7 @@ Written in the XYZ form: **accomplished X, as measured by Y, by doing Z.** Every
 project (source in brackets). Do not add a precision or recall figure until `jobagent eval` has produced one with its
 sample size, and do not claim users, hours saved or offers: none of those exist.
 
-Last checked: 2026-12-27 (50 employers in `companies.yaml`, 9 adapter types, 260 tests, 8,341 postings fetched in the
+Last checked: 2027-01-01 (50 employers in `companies.yaml`, 9 adapter types, 264 tests, 8,341 postings fetched in the
 latest cycle).
 
 ## Entry
@@ -24,7 +24,7 @@ github.com/nuelkaiser/jobagent
 - Kept state safe on a single-writer serverless design at near-zero running cost, compared with RDS, by storing SQLite
   in versioned S3 with ETag-checked writes and reserved concurrency of 1, so a crash or overlapping run can repeat an
   alert but never lose one. [D20]
-- Caught a real bug before release (a company's first alerts were never counted against its budget) by writing 260
+- Caught a real bug before release (a company's first alerts were never counted against its budget) by writing 264
   tests test-first; added Applied / Not-for-me Telegram buttons that work by polling, with no public endpoint. [D28]
 
 ## Three-line version
@@ -33,7 +33,7 @@ github.com/nuelkaiser/jobagent
   sends a ranked daily digest of at most 25 jobs to Telegram.
 - Cut data downloaded per cycle by about 84% and the stored database about 10x by fetching details only for new,
   plausible jobs and not storing rejected postings.
-- Held LLM-judge cost to about $1 a month with a daily cap and verified-evidence rule; 260 tests, deployed with SAM.
+- Held LLM-judge cost to about $1 a month with a daily cap and verified-evidence rule; 264 tests, deployed with SAM.
 
 ## Be ready to defend each number
 
@@ -44,7 +44,7 @@ github.com/nuelkaiser/jobagent
 | 8,000+ postings | Lambda run summary, `fetched: 8341` | It counts open postings seen per cycle, not unique new jobs. |
 | About $1 a month | The daily cap of 50 judged jobs at about $0.0006 a job | It is a ceiling set by the cap, not a billed total; check Cost Explorer before quoting the whole bill. |
 | 87 of 94 | The production database, Dec 24 to 26 | Amazon's 223 jobs arrived at once, and early-career roles bypass the digest as instant alerts. |
-| 260 tests | `pytest` | They cover parsing, rules, cycle logic, the handler and Telegram calls; no live AWS test. |
+| 264 tests | `pytest` | They cover parsing, rules, cycle logic, the handler and Telegram calls; no live AWS test. |
 
 ## Honest limits to say before they are asked
 
